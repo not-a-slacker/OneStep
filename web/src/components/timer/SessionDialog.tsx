@@ -17,7 +17,7 @@ interface SessionDialogProps {
   onClose: () => void
 }
 
-const inputClass = "w-full rounded-xl border border-[var(--surface-border)] bg-zinc-900 px-4 py-2.5 text-white focus:border-[var(--color-primary)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+const inputClass = "input-field"
 
 /**
  * Opened from the Pomodoro history. Edits a session's task or project, start
@@ -100,21 +100,27 @@ export default function SessionDialog({ session, sessions, tasks, projects, onCl
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="session-dialog-title">
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-6 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm animate-fade-in"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="session-dialog-title"
+      onKeyDown={(event) => event.key === "Escape" && !confirmingDelete && close()}
+    >
+      <div className="surface-modal max-h-[90vh] w-full max-w-lg overflow-y-auto p-6 animate-scale-in custom-scrollbar">
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
-            <h2 id="session-dialog-title" className="flex items-center gap-2 text-2xl font-bold">
-              <NotebookPen />
+            <h2 id="session-dialog-title" className="flex items-center gap-2 text-lg font-semibold text-heading">
+              <NotebookPen size={18} className="text-muted" />
               Focus session
             </h2>
-            <p className="mt-1 text-sm text-zinc-400">
+            <p className="mt-0.5 text-xs text-muted">
               {session.is_manual ? "Logged by hand" : "Recorded by the timer"}
               {!session.is_manual && session.planned_duration ? ` · ${session.planned_duration} min planned` : ""}
             </p>
           </div>
-          <button type="button" aria-label="Close" onClick={close} className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white">
-            <X size={20} />
+          <button type="button" aria-label="Close" onClick={close} className="icon-btn">
+            <X size={18} />
           </button>
         </div>
 
@@ -122,18 +128,18 @@ export default function SessionDialog({ session, sessions, tasks, projects, onCl
           <fieldset disabled={onTimer} className="space-y-4">
             <legend className="sr-only">Session details</legend>
             {onTimer && (
-              <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">
+              <p className="rounded-xl border border-amber-500/30 bg-amber-500/[0.08] p-3 text-xs leading-relaxed text-amber-800 dark:text-amber-100/90">
                 The timer is still using this session. You can add a note now; finish or reset the
                 timer to change its time or task, or to delete it.
               </p>
             )}
-            <div className="grid grid-cols-2 rounded-xl bg-zinc-900 p-1">
+            <div className="segmented-control grid grid-cols-2">
               {([["task", "Task"], ["project", "Project only"]] as const).map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
                   onClick={() => setAssignment(value)}
-                  className={`rounded-lg px-3 py-2 text-sm font-bold transition-colors disabled:cursor-not-allowed ${assignment === value ? "bg-[var(--color-primary)] text-white" : "text-zinc-400 hover:text-white"}`}
+                  className={`px-3 py-1.5 text-xs disabled:cursor-not-allowed ${assignment === value ? "segmented-btn-active" : "segmented-btn"}`}
                 >
                   {label}
                 </button>
@@ -141,7 +147,7 @@ export default function SessionDialog({ session, sessions, tasks, projects, onCl
             </div>
             {assignment === "task" ? (
               <label className="block">
-                <span className="mb-1 block text-sm font-medium text-zinc-400">Task</span>
+                <span className="mb-1.5 block text-xs font-medium text-muted">Task</span>
                 <select required value={taskId} onChange={(event) => setTaskId(event.target.value)} className={inputClass}>
                   <option value="">Select a task</option>
                   {taskOptions.map((task) => {
@@ -156,7 +162,7 @@ export default function SessionDialog({ session, sessions, tasks, projects, onCl
               </label>
             ) : (
               <label className="block">
-                <span className="mb-1 block text-sm font-medium text-zinc-400">Project</span>
+                <span className="mb-1.5 block text-xs font-medium text-muted">Project</span>
                 <select required value={projectId} onChange={(event) => setProjectId(event.target.value)} className={inputClass}>
                   {projectOptions.map((project) => (
                     <option key={project.id} value={project.id}>
@@ -168,7 +174,7 @@ export default function SessionDialog({ session, sessions, tasks, projects, onCl
             )}
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block">
-                <span className="mb-1 block text-sm font-medium text-zinc-400">Started at</span>
+                <span className="mb-1.5 block text-xs font-medium text-muted">Started at</span>
                 <input
                   required
                   type="datetime-local"
@@ -179,7 +185,7 @@ export default function SessionDialog({ session, sessions, tasks, projects, onCl
                 />
               </label>
               <label className="block">
-                <span className="mb-1 block text-sm font-medium text-zinc-400">Focus minutes</span>
+                <span className="mb-1.5 block text-xs font-medium text-muted">Focus minutes</span>
                 <input
                   required
                   type="number"
@@ -194,34 +200,34 @@ export default function SessionDialog({ session, sessions, tasks, projects, onCl
           </fieldset>
 
           <label className="block">
-            <span className="mb-1 block text-sm font-medium text-zinc-400">What did you get done?</span>
+            <span className="mb-1.5 block text-xs font-medium text-muted">What did you get done?</span>
             <textarea
-              rows={4}
+              rows={3}
               maxLength={PROGRESS_NOTE_MAX_LENGTH}
               value={note}
               onChange={(event) => setNote(event.target.value)}
               placeholder="Drafted the introduction, fixed the failing test…"
               className={inputClass}
             />
-            <span className="mt-1 block text-right text-xs text-zinc-500">
+            <span className="mt-1 block text-right text-[11px] text-subtle tabular-nums">
               {note.length} / {PROGRESS_NOTE_MAX_LENGTH}
             </span>
           </label>
 
           {selectedTask ? (
-            <fieldset className="space-y-3">
+            <fieldset className="surface-inset space-y-3 p-3.5">
               <legend className="sr-only">Task progress</legend>
-              <label className="flex items-center gap-2 text-sm font-medium text-zinc-300">
+              <label className="flex items-center gap-2.5 text-xs font-medium text-body">
                 <input
                   type="checkbox"
                   checked={hasEstimate}
                   onChange={(event) => setHasEstimate(event.target.checked)}
-                  className="h-4 w-4 accent-[var(--color-primary)]"
+                  className="h-4 w-4 rounded accent-[var(--color-primary)]"
                 />
-                Estimate how far along &ldquo;{selectedTask.title}&rdquo; is after this session
+                <span>Estimate how far along &ldquo;{selectedTask.title}&rdquo; is after this session</span>
               </label>
               {hasEstimate && (
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-3">
                   <input
                     type="range"
                     min={0}
@@ -232,7 +238,7 @@ export default function SessionDialog({ session, sessions, tasks, projects, onCl
                     aria-label="Task progress percentage"
                     className="flex-1 accent-[var(--color-primary)]"
                   />
-                  <label className="flex items-center gap-1 text-sm text-zinc-300">
+                  <label className="flex items-center gap-1 text-xs text-body tabular-nums">
                     <input
                       type="number"
                       min={0}
@@ -243,38 +249,38 @@ export default function SessionDialog({ session, sessions, tasks, projects, onCl
                         setPercent(Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0)
                       }}
                       aria-label="Task progress percentage"
-                      className="w-16 rounded-lg border border-[var(--surface-border)] bg-zinc-900 px-2 py-1 text-right text-white focus:border-[var(--color-primary)] focus:outline-none"
+                      className="input-field w-16 px-2 py-1 text-right tabular-nums"
                     />
                     %
                   </label>
                 </div>
               )}
-              <p className="text-xs text-zinc-500">
+              <p className="text-[11px] text-subtle">
                 {previousPercent != null ? `Before this session it was at ${previousPercent}%. ` : ""}
                 The task&apos;s progress bar shows its most recent estimate.
               </p>
             </fieldset>
           ) : (
-            <p className="text-xs text-zinc-500">Assign a task to estimate its progress.</p>
+            <p className="text-xs text-subtle">Assign a task to estimate its progress.</p>
           )}
 
-          {error && <p className="text-sm text-red-300">{error}</p>}
+          {error && <p className="text-xs text-rose-500">{error}</p>}
 
-          <div className="flex items-center justify-between gap-3 pt-2">
+          <div className="flex items-center justify-between gap-3 border-t border-[var(--surface-border)] pt-4">
             <button
               type="button"
               onClick={() => setConfirmingDelete(true)}
               disabled={onTimer}
-              className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-40 dark:text-rose-400"
             >
-              <Trash2 size={16} aria-hidden="true" />
+              <Trash2 size={15} aria-hidden="true" />
               Delete
             </button>
-            <div className="flex gap-3">
-              <button type="button" onClick={close} className="rounded-lg px-4 py-2 font-semibold text-zinc-400 hover:text-white">
+            <div className="flex gap-2.5">
+              <button type="button" onClick={close} className="btn-ghost">
                 Cancel
               </button>
-              <button type="submit" disabled={saving} className="rounded-lg bg-[var(--color-primary)] px-6 py-2 font-bold text-white hover:opacity-90 disabled:opacity-60">
+              <button type="submit" disabled={saving} className="btn-primary">
                 {saving ? "Saving…" : "Save"}
               </button>
             </div>
@@ -287,7 +293,7 @@ export default function SessionDialog({ session, sessions, tasks, projects, onCl
         title="Delete this focus session?"
         description={
           <>
-            The <strong className="text-zinc-200">{session.duration}-minute</strong> session from{" "}
+            The <strong className="text-heading">{session.duration}-minute</strong> session from{" "}
             {format(new Date(session.start_time), "MMM d, h:mm a")} and its progress note will be
             permanently deleted, and the XP it earned is removed. This cannot be undone.
           </>

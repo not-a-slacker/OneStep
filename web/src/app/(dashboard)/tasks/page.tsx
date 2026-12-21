@@ -8,10 +8,10 @@ import {
   Circle,
   Clock,
   Edit3,
-  Flag,
   FolderKanban,
   Gauge,
   Plus,
+  Search,
   Target,
   Trash2,
   X,
@@ -31,6 +31,7 @@ import {
 import { eachDayOfInterval, format, isPast, isToday, subDays } from "date-fns"
 import ConfirmDialog from "@/components/ui/ConfirmDialog"
 import TaskProgressDialog from "@/components/tasks/TaskProgressDialog"
+import { useTheme } from "@/components/providers/ThemeProvider"
 import { useTaskStore, type Task } from "@/store/taskStore"
 import { useProjectStore, type Project } from "@/store/projectStore"
 import { usePomodoroStore } from "@/store/pomodoroStore"
@@ -55,6 +56,22 @@ const EMPTY_FORM: TaskFormState = {
 }
 
 export default function TasksPage() {
+  const { theme } = useTheme()
+  const isLight = theme === "light"
+
+  const tooltipStyle = {
+    backgroundColor: isLight ? "#ffffff" : "#141418",
+    borderColor: isLight ? "rgba(168, 85, 247, 0.22)" : "rgba(255, 255, 255, 0.1)",
+    borderRadius: "12px",
+    color: isLight ? "#261630" : "#f4f4f5",
+    fontSize: "12px",
+  }
+  const gridStroke = isLight ? "rgba(147, 51, 234, 0.1)" : "rgba(255, 255, 255, 0.06)"
+  const tickFill = isLight ? "#6c537d" : "#71717a"
+  const cursorFill = isLight ? "rgba(168, 85, 247, 0.06)" : "rgba(255, 255, 255, 0.03)"
+  const primaryBarColor = isLight ? "#9333ea" : "#3b82f6"
+  const secondaryBarColor = isLight ? "#ec4899" : "#8b5cf6"
+
   const {
     tasks,
     loading,
@@ -75,6 +92,10 @@ export default function TasksPage() {
   const [taskPendingDeletion, setTaskPendingDeletion] = useState<Task | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [progressTaskId, setProgressTaskId] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [priorityFilter, setPriorityFilter] = useState<"all" | Task["priority"]>("all")
+  const [projectFilter, setProjectFilter] = useState<string>("all")
+
   const progressTask = tasks.find((task) => task.id === progressTaskId) ?? null
 
   useEffect(() => {
@@ -97,7 +118,6 @@ export default function TasksPage() {
     return result
   }, [sessions])
 
-  // Each task's most recent progress estimate, entered on the Pomodoro page.
   const progressByTask = useMemo(() => latestProgressByTask(sessions), [sessions])
 
   const sortedTasks = useMemo(() => {
@@ -112,10 +132,23 @@ export default function TasksPage() {
     })
   }, [tasks])
 
-  const pendingTasks = sortedTasks.filter((task) => task.status !== "completed")
-  const completedTasks = sortedTasks.filter((task) => task.status === "completed")
+  const filteredTasks = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    return sortedTasks.filter((task) => {
+      if (priorityFilter !== "all" && task.priority !== priorityFilter) return false
+      if (projectFilter !== "all" && task.project_id !== projectFilter) return false
+      if (query && !task.title.toLowerCase().includes(query) && !(task.notes ?? "").toLowerCase().includes(query)) {
+        return false
+      }
+      return true
+    })
+  }, [priorityFilter, projectFilter, searchQuery, sortedTasks])
 
-  const completedWithDeadline = completedTasks.filter((task) => task.completed_at && task.deadline)
+  const pendingTasks = filteredTasks.filter((task) => task.status !== "completed")
+  const completedTasks = filteredTasks.filter((task) => task.status === "completed")
+  const allCompletedTasks = sortedTasks.filter((task) => task.status === "completed")
+
+  const completedWithDeadline = allCompletedTasks.filter((task) => task.completed_at && task.deadline)
   const completedBeforeDeadline = completedWithDeadline.filter((task) => (
     new Date(task.completed_at as string).getTime() <= new Date(task.deadline as string).getTime()
   ))
@@ -126,7 +159,7 @@ export default function TasksPage() {
   const plannedVsActual = useMemo(() => tasks
     .filter((task) => task.estimated_time || actualMinutesByTask.get(task.id))
     .map((task) => ({
-      name: task.title.length > 18 ? `${task.title.slice(0, 18)}…` : task.title,
+      name: task.title.length > 16 ? `${task.title.slice(0, 16)}…` : task.title,
       planned: task.estimated_time ?? 0,
       actual: actualMinutesByTask.get(task.id) ?? 0,
     }))
@@ -149,6 +182,7 @@ export default function TasksPage() {
 
   const totalActualMinutes = [...actualMinutesByTask.values()].reduce((sum, value) => sum + value, 0)
   const focusedTaskCount = [...actualMinutesByTask.values()].filter((value) => value > 0).length
+  const hasActiveFilters = Boolean(searchQuery.trim() || priorityFilter !== "all" || projectFilter !== "all")
 
   const openCreateModal = () => {
     clearError()
@@ -162,8 +196,6 @@ export default function TasksPage() {
     setEditingTask(task)
     setForm({
       title: task.title,
-      // datetime-local wants local wall-clock time. toISOString() gives UTC, so
-      // every edit-and-save used to move the deadline by the UTC offset (B-22).
       deadline: task.deadline ? format(new Date(task.deadline), "yyyy-MM-dd'T'HH:mm") : "",
       projectId: task.project_id,
       priority: task.priority,
@@ -210,72 +242,91 @@ export default function TasksPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8 pb-12">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mx-auto max-w-6xl space-y-6 animate-slide-up sm:space-y-8">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Tasks</h1>
-          <p className="mt-2 text-zinc-400">Plan work, compare estimates with focus time, and finish before deadlines.</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-heading sm:text-3xl">Tasks</h1>
+          <p className="mt-1 text-sm text-muted">Plan work, compare estimates with focus time, and stay ahead of deadlines.</p>
         </div>
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-5 py-3 font-bold text-white hover:opacity-90"
-        >
-          <Plus size={20} />
-          New task
+        <button type="button" onClick={openCreateModal} className="btn-primary w-full sm:w-auto">
+          <Plus size={16} />
+          <span>New task</span>
         </button>
       </header>
 
       {error && (
-        <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-red-200">
-          <AlertCircle size={18} />
-          {error}
+        <div role="alert" className="flex items-center gap-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200">
+          <AlertCircle size={16} className="shrink-0 text-rose-500" />
+          <span>{error}</span>
         </div>
       )}
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Task statistics">
-        <StatCard label="Completed before deadline" value={`${beforeDeadlineRate}%`} icon={Target} accent="text-emerald-400" />
-        <StatCard label="Completed tasks" value={String(completedTasks.length)} icon={CheckCircle2} accent="text-blue-400" />
-        <StatCard label="Focused tasks" value={String(focusedTaskCount)} icon={Gauge} accent="text-violet-400" />
-        <StatCard label="Actual focus time" value={`${Math.round(totalActualMinutes / 60 * 10) / 10}h`} icon={Clock} accent="text-amber-400" />
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" aria-label="Task statistics">
+        <StatCard label="On-time rate" value={`${beforeDeadlineRate}%`} icon={Target} accent="text-emerald-600 dark:text-emerald-400" />
+        <StatCard label="Completed" value={String(allCompletedTasks.length)} icon={CheckCircle2} accent="text-purple-600 dark:text-blue-400" />
+        <StatCard label="Focused tasks" value={String(focusedTaskCount)} icon={Gauge} accent="text-pink-500 dark:text-violet-400" />
+        <StatCard label="Focus logged" value={`${Math.round((totalActualMinutes / 60) * 10) / 10}h`} icon={Clock} accent="text-amber-600 dark:text-amber-400" />
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-2">
-        <ChartCard title="Estimated vs actual focus time" description="Pomodoro minutes are counted as actual task time.">
-          {plannedVsActual.length ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={plannedVsActual}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                <XAxis dataKey="name" stroke="#71717a" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
-                <YAxis stroke="#71717a" tick={{ fill: "#a1a1aa" }} />
-                <Tooltip contentStyle={tooltipStyle} />
-                <Legend />
-                <Bar dataKey="planned" name="Planned minutes" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="actual" name="Actual focus minutes" fill="#10b981" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : <EmptyChart message="Assign estimated time or complete a task Pomodoro to populate this chart." />}
-        </ChartCard>
-
-        <ChartCard title="Tasks created vs focus time" description="The last 14 days show planning volume alongside focused execution.">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={tasksVsTime}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-              <XAxis dataKey="date" stroke="#71717a" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
-              <YAxis yAxisId="left" stroke="#71717a" tick={{ fill: "#a1a1aa" }} allowDecimals={false} />
-              <YAxis yAxisId="right" orientation="right" stroke="#71717a" tick={{ fill: "#a1a1aa" }} />
-              <Tooltip contentStyle={tooltipStyle} />
-              <Legend />
-              <Bar yAxisId="left" dataKey="tasks" name="Tasks created" fill="#a855f7" radius={[4, 4, 0, 0]} />
-              <Line yAxisId="right" type="monotone" dataKey="focusMinutes" name="Focus minutes" stroke="#10b981" strokeWidth={3} />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </ChartCard>
+      {/* Filter Bar */}
+      <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between" aria-label="Filter tasks">
+        <div className="relative flex-1 sm:max-w-xs">
+          <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-subtle" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Search tasks…"
+            aria-label="Search tasks"
+            className="input-field py-2 pl-9 text-xs"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="segmented-control inline-flex">
+            {(["all", "high", "medium", "low"] as const).map((level) => (
+              <button
+                key={level}
+                type="button"
+                onClick={() => setPriorityFilter(level)}
+                className={`px-2.5 py-1 text-xs capitalize ${
+                  priorityFilter === level ? "segmented-btn-active" : "segmented-btn"
+                }`}
+              >
+                {level}
+              </button>
+            ))}
+          </div>
+          <select
+            aria-label="Filter by project"
+            value={projectFilter}
+            onChange={(event) => setProjectFilter(event.target.value)}
+            className="input-field w-auto py-1.5 text-xs"
+          >
+            <option value="all">All projects</option>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>{project.name}</option>
+            ))}
+          </select>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("")
+                setPriorityFilter("all")
+                setProjectFilter("all")
+              }}
+              className="btn-ghost px-2.5 py-1.5 text-xs"
+            >
+              Reset
+            </button>
+          )}
+        </div>
       </section>
 
-      <section className="grid gap-6 lg:grid-cols-2">
+      <section className="grid gap-5 lg:grid-cols-2">
         <TaskColumn
-          title={`Open · ${pendingTasks.length}`}
+          title="Open"
+          count={pendingTasks.length}
           tasks={pendingTasks}
           onOpen={(task) => setProgressTaskId(task.id)}
           projects={projects}
@@ -287,7 +338,8 @@ export default function TasksPage() {
           onDelete={(task) => setTaskPendingDeletion(task)}
         />
         <TaskColumn
-          title={`Completed · ${completedTasks.length}`}
+          title="Completed"
+          count={completedTasks.length}
           tasks={completedTasks}
           onOpen={(task) => setProgressTaskId(task.id)}
           projects={projects}
@@ -299,6 +351,39 @@ export default function TasksPage() {
           onToggle={(task) => void updateTaskStatus(task.id, "pending")}
           onDelete={(task) => setTaskPendingDeletion(task)}
         />
+      </section>
+
+      <section className="grid gap-5 xl:grid-cols-2">
+        <ChartCard title="Estimated vs actual focus time" description="Pomodoro minutes counted as actual task time.">
+          {plannedVsActual.length ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={plannedVsActual} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+                <Bar dataKey="planned" name="Planned min" fill={primaryBarColor} radius={[4, 4, 0, 0]} />
+                <Bar dataKey="actual" name="Actual min" fill="#10b981" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : <EmptyChart message="Assign estimated time or complete a task Pomodoro to populate this chart." />}
+        </ChartCard>
+
+        <ChartCard title="Tasks created vs focus time" description="Last 14 days of planning volume alongside focused execution.">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={tasksVsTime} margin={{ top: 8, right: 0, left: -16, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+              <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+              <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} allowDecimals={false} />
+              <YAxis yAxisId="right" orientation="right" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+              <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+              <Bar yAxisId="left" dataKey="tasks" name="Tasks created" fill={secondaryBarColor} radius={[4, 4, 0, 0]} />
+              <Line yAxisId="right" type="monotone" dataKey="focusMinutes" name="Focus min" stroke="#10b981" strokeWidth={2.5} dot={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </ChartCard>
       </section>
 
       {progressTask && (
@@ -315,7 +400,7 @@ export default function TasksPage() {
         title="Delete this task?"
         description={
           <>
-            <strong className="text-zinc-200">{taskPendingDeletion?.title}</strong> will be
+            <strong className="text-heading">{taskPendingDeletion?.title}</strong> will be
             permanently deleted. Any focus sessions recorded against it are kept, but they
             will no longer be linked to a task. This cannot be undone.
           </>
@@ -327,26 +412,41 @@ export default function TasksPage() {
       />
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-6 shadow-2xl">
-            <div className="mb-6 flex items-center justify-between">
-              <h2 id="task-modal-title" className="text-2xl font-bold">{editingTask ? "Edit task" : "New task"}</h2>
-              <button type="button" aria-label="Close task form" onClick={closeModal} className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white">
-                <X size={20} />
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="task-modal-title"
+          onKeyDown={(event) => event.key === "Escape" && closeModal()}
+        >
+          <div className="surface-modal max-h-[90vh] w-full max-w-lg overflow-y-auto p-6 animate-scale-in custom-scrollbar">
+            <div className="mb-5 flex items-center justify-between">
+              <h2 id="task-modal-title" className="text-lg font-semibold text-heading">
+                {editingTask ? "Edit task" : "New task"}
+              </h2>
+              <button type="button" aria-label="Close task form" onClick={closeModal} className="icon-btn">
+                <X size={18} />
               </button>
             </div>
             <form onSubmit={submitTask} className="space-y-4">
               <FormField label="Title">
-                <input required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} className={inputClass} />
+                <input
+                  autoFocus
+                  required
+                  placeholder="What needs to be done?"
+                  value={form.title}
+                  onChange={(event) => setForm({ ...form, title: event.target.value })}
+                  className="input-field"
+                />
               </FormField>
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField label="Project">
-                  <select required value={form.projectId} onChange={(event) => setForm({ ...form, projectId: event.target.value })} className={inputClass}>
+                  <select required value={form.projectId} onChange={(event) => setForm({ ...form, projectId: event.target.value })} className="input-field">
                     {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                   </select>
                 </FormField>
                 <FormField label="Priority">
-                  <select value={form.priority} onChange={(event) => setForm({ ...form, priority: event.target.value as Task["priority"] })} className={inputClass}>
+                  <select value={form.priority} onChange={(event) => setForm({ ...form, priority: event.target.value as Task["priority"] })} className="input-field">
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
                     <option value="high">High</option>
@@ -355,19 +455,19 @@ export default function TasksPage() {
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField label="Deadline">
-                  <input type="datetime-local" value={form.deadline} onChange={(event) => setForm({ ...form, deadline: event.target.value })} className={inputClass} />
+                  <input type="datetime-local" value={form.deadline} onChange={(event) => setForm({ ...form, deadline: event.target.value })} className="input-field" />
                 </FormField>
                 <FormField label="Estimated minutes">
-                  <input type="number" min="0" value={form.estimatedTime} onChange={(event) => setForm({ ...form, estimatedTime: event.target.value })} className={inputClass} />
+                  <input type="number" min="0" placeholder="e.g. 45" value={form.estimatedTime} onChange={(event) => setForm({ ...form, estimatedTime: event.target.value })} className="input-field" />
                 </FormField>
               </div>
               <FormField label="Notes">
-                <textarea rows={4} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} className={inputClass} />
+                <textarea rows={3} placeholder="Optional context or sub-steps…" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} className="input-field" />
               </FormField>
-              {error && <p className="text-sm text-red-300">{error}</p>}
-              <div className="flex justify-end gap-3 pt-3">
-                <button type="button" onClick={closeModal} className="rounded-lg px-4 py-2 font-semibold text-zinc-400 hover:text-white">Cancel</button>
-                <button type="submit" disabled={saving} className="rounded-lg bg-[var(--color-primary)] px-6 py-2 font-bold text-white disabled:opacity-60">
+              {error && <p className="text-xs text-rose-500">{error}</p>}
+              <div className="flex justify-end gap-2.5 border-t border-[var(--surface-border)] pt-4">
+                <button type="button" onClick={closeModal} className="btn-ghost">Cancel</button>
+                <button type="submit" disabled={saving} className="btn-primary">
                   {saving ? "Saving…" : editingTask ? "Save changes" : "Create task"}
                 </button>
               </div>
@@ -379,40 +479,44 @@ export default function TasksPage() {
   )
 }
 
-const inputClass = "w-full rounded-xl border border-[var(--surface-border)] bg-zinc-900 px-4 py-2.5 text-white focus:border-[var(--color-primary)] focus:outline-none"
-const tooltipStyle = { backgroundColor: "#18181b", borderColor: "#3f3f46", borderRadius: "12px", color: "#fff" }
-
 function FormField({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block"><span className="mb-1 block text-sm font-medium text-zinc-400">{label}</span>{children}</label>
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-xs font-medium text-muted">{label}</span>
+      {children}
+    </label>
+  )
 }
 
 function StatCard({ label, value, icon: Icon, accent }: { label: string; value: string; icon: React.ComponentType<{ size?: number; className?: string }>; accent: string }) {
   return (
-    <div className="rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-5">
-      <div className="flex items-center justify-between">
-        <div><p className="text-sm text-zinc-400">{label}</p><p className="mt-2 text-3xl font-bold">{value}</p></div>
-        <Icon size={25} className={accent} />
+    <div className="surface-card p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-muted">{label}</p>
+        <Icon size={16} className={`shrink-0 ${accent}`} />
       </div>
+      <p className="mt-3 text-2xl font-semibold tracking-tight text-heading tabular-nums sm:text-3xl">{value}</p>
     </div>
   )
 }
 
 function ChartCard({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-5">
-      <h2 className="text-lg font-bold">{title}</h2>
-      <p className="mb-5 text-sm text-zinc-500">{description}</p>
-      <div className="h-80">{children}</div>
+    <div className="surface-card p-5">
+      <h2 className="text-base font-semibold text-heading">{title}</h2>
+      <p className="mb-4 mt-0.5 text-xs text-subtle">{description}</p>
+      <div className="h-64 sm:h-72">{children}</div>
     </div>
   )
 }
 
 function EmptyChart({ message }: { message: string }) {
-  return <div className="flex h-full items-center justify-center px-8 text-center text-sm text-zinc-500">{message}</div>
+  return <div className="flex h-full items-center justify-center px-6 text-center text-xs text-subtle">{message}</div>
 }
 
 interface TaskColumnProps {
   title: string
+  count: number
   tasks: Task[]
   projects: Project[]
   actualMinutesByTask: Map<string, number>
@@ -425,48 +529,90 @@ interface TaskColumnProps {
   onOpen: (task: Task) => void
 }
 
-function TaskColumn({ title, tasks, projects, actualMinutesByTask, progressByTask, loading, completed, onEdit, onToggle, onDelete, onOpen }: TaskColumnProps) {
+function TaskColumn({ title, count, tasks, projects, actualMinutesByTask, progressByTask, loading, completed, onEdit, onToggle, onDelete, onOpen }: TaskColumnProps) {
   return (
-    <div className="rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-5">
-      <h2 className="mb-4 text-lg font-semibold text-zinc-200">{title}</h2>
-      {loading ? <p className="text-zinc-500">Loading tasks…</p> : tasks.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-[var(--surface-border)] p-8 text-center text-sm text-zinc-500">No tasks in this section.</p>
+    <div className="surface-card p-5">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-base font-semibold text-heading">{title}</h2>
+        <span className="chip-muted tabular-nums">{count}</span>
+      </div>
+      {loading ? (
+        <p className="py-6 text-center text-xs text-subtle">Loading tasks…</p>
+      ) : tasks.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-[var(--surface-border)] p-8 text-center text-xs text-subtle">
+          No tasks in this section.
+        </p>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {tasks.map((task) => {
             const project = projects.find((item) => item.id === task.project_id)
             const overdue = Boolean(task.deadline && isPast(new Date(task.deadline)) && !isToday(new Date(task.deadline)) && !completed)
-            // A completed task is done whatever its last estimate said.
             const progress = completed ? undefined : progressByTask.get(task.id)
+            const actualMins = actualMinutesByTask.get(task.id) ?? 0
+
             return (
-              <article key={task.id} className={`relative rounded-xl border p-4 transition-colors hover:border-[var(--color-primary)]/60 ${overdue ? "border-red-500/40 bg-red-500/5" : "border-[var(--surface-border)] bg-zinc-950/30"}`}>
+              <article
+                key={task.id}
+                className={`group relative rounded-xl border p-3.5 transition-colors hover:border-[var(--surface-border-strong)] ${
+                  overdue
+                    ? "border-rose-500/30 bg-rose-500/[0.06]"
+                    : "border-[var(--surface-border)] bg-[var(--surface-inset)]"
+                }`}
+              >
                 <div className="flex items-start justify-between gap-3">
-                  <button type="button" aria-label={completed ? "Reopen task" : "Complete task"} onClick={() => onToggle(task)} className="relative z-10 mt-0.5 text-zinc-500 hover:text-emerald-400">
-                    {completed ? <CheckCircle2 size={21} className="text-emerald-400" /> : <Circle size={21} />}
+                  <button
+                    type="button"
+                    aria-label={completed ? "Reopen task" : "Complete task"}
+                    onClick={() => onToggle(task)}
+                    className="relative z-10 mt-0.5 shrink-0 text-subtle transition-colors hover:text-emerald-600 dark:hover:text-emerald-400"
+                  >
+                    {completed ? <CheckCircle2 size={19} className="text-emerald-600 dark:text-emerald-400" /> : <Circle size={19} />}
                   </button>
                   <div className="min-w-0 flex-1">
-                    <h3 className={`font-semibold ${completed ? "text-zinc-500 line-through" : "text-white"}`}>
-                      {/* Stretched over the whole card; the other buttons sit above it. */}
+                    <h3 className={`text-sm font-medium ${completed ? "text-subtle line-through" : "text-heading"}`}>
                       <button
                         type="button"
                         onClick={() => onOpen(task)}
                         aria-label={`Show progress for ${task.title}`}
-                        className="text-left after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[var(--color-primary)]"
+                        className="text-left after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[var(--color-primary)]/40"
                       >
                         {task.title}
                       </button>
                     </h3>
-                    <div className="mt-2 flex flex-wrap gap-2 text-xs text-zinc-400">
-                      <span className="flex items-center gap-1"><FolderKanban size={12} style={{ color: project?.color }} />{project?.name ?? "Misc."}</span>
-                      <span className="flex items-center gap-1"><Flag size={12} />{task.priority}</span>
-                      {task.deadline && <span className={`flex items-center gap-1 ${overdue ? "text-red-300" : ""}`}><Calendar size={12} />{format(new Date(task.deadline), "MMM d, h:mm a")}</span>}
-                      <span className="flex items-center gap-1"><Clock size={12} />{task.estimated_time ?? 0}m planned / {actualMinutesByTask.get(task.id) ?? 0}m actual</span>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[11px] text-muted">
+                      <span className="inline-flex items-center gap-1">
+                        <FolderKanban size={11} style={{ color: project?.color }} />
+                        <span>{project?.name ?? "Misc."}</span>
+                      </span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium capitalize ${
+                          task.priority === "high"
+                            ? "bg-rose-500/12 text-rose-600 dark:text-rose-400"
+                            : task.priority === "medium"
+                              ? "bg-amber-500/12 text-amber-700 dark:text-amber-400"
+                              : "bg-[var(--surface-chip)] text-muted"
+                        }`}
+                      >
+                        {task.priority}
+                      </span>
+                      {task.deadline && (
+                        <span className={`inline-flex items-center gap-1 tabular-nums ${overdue ? "text-rose-600 dark:text-rose-400" : "text-subtle"}`}>
+                          <Calendar size={11} />
+                          <span>{format(new Date(task.deadline), "MMM d, h:mm a")}</span>
+                        </span>
+                      )}
+                      {(task.estimated_time || actualMins > 0) && (
+                        <span className="inline-flex items-center gap-1 text-subtle tabular-nums">
+                          <Clock size={11} />
+                          <span>{task.estimated_time ?? 0}m est · {actualMins}m actual</span>
+                        </span>
+                      )}
                     </div>
                     {progress !== undefined && (
-                      <div className="mt-3">
-                        <div className="mb-1 flex justify-between text-xs text-zinc-400">
+                      <div className="mt-2.5">
+                        <div className="mb-1 flex justify-between text-[11px] text-subtle">
                           <span>Progress</span>
-                          <span className="font-semibold text-zinc-200">{progress}%</span>
+                          <span className="font-medium text-body tabular-nums">{progress}%</span>
                         </div>
                         <div
                           role="progressbar"
@@ -474,16 +620,30 @@ function TaskColumn({ title, tasks, projects, actualMinutesByTask, progressByTas
                           aria-valuemin={0}
                           aria-valuemax={100}
                           aria-valuenow={progress}
-                          className="h-2 overflow-hidden rounded-full bg-zinc-800"
+                          className="progress-track h-1.5"
                         >
                           <div className="h-full rounded-full bg-[var(--color-primary)] transition-[width]" style={{ width: `${progress}%` }} />
                         </div>
                       </div>
                     )}
                   </div>
-                  <div className="relative z-10 flex gap-1">
-                    <button type="button" aria-label={`Edit ${task.title}`} onClick={() => onEdit(task)} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-800 hover:text-white"><Edit3 size={16} /></button>
-                    <button type="button" aria-label={`Delete ${task.title}`} onClick={() => onDelete(task)} className="rounded-lg p-2 text-zinc-500 hover:bg-red-500/10 hover:text-red-300"><Trash2 size={16} /></button>
+                  <div className="relative z-10 flex shrink-0 gap-0.5">
+                    <button
+                      type="button"
+                      aria-label={`Edit ${task.title}`}
+                      onClick={() => onEdit(task)}
+                      className="icon-btn p-1.5"
+                    >
+                      <Edit3 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${task.title}`}
+                      onClick={() => onDelete(task)}
+                      className="icon-btn p-1.5 hover:bg-rose-500/10 hover:text-rose-500"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                 </div>
               </article>

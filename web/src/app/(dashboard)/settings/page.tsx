@@ -1,12 +1,19 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { Bell, Check, Clock, Save, User } from "lucide-react"
+import { useEffect, useReducer, useState, useSyncExternalStore } from "react"
+import { AlertCircle, Bell, Check, Clock, Moon, Palette, Save, Sparkles, Sun, User } from "lucide-react"
 import { supabase } from "@/lib/supabase"
+import {
+  notificationPermission,
+  requestNotificationPermission,
+  subscribeNotificationPermission,
+} from "@/lib/alarm"
+import { useTheme } from "@/components/providers/ThemeProvider"
 import { useAuthStore, type Profile } from "@/store/authStore"
 import { usePomodoroStore } from "@/store/pomodoroStore"
 
 export default function SettingsPage() {
+  const { theme, setTheme, animatedBg, setAnimatedBg } = useTheme()
   const { user, profile, setProfile } = useAuthStore()
   const {
     focusDuration,
@@ -21,6 +28,13 @@ export default function SettingsPage() {
   const [longBreakMinutes, setLongBreakMinutes] = useState(Math.round(longBreakDuration / 60))
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [, rerender] = useReducer((count: number) => count + 1, 0)
+
+  const permission = useSyncExternalStore(
+    subscribeNotificationPermission,
+    notificationPermission,
+    () => "unsupported" as const,
+  )
 
   useEffect(() => {
     hydrateTimer()
@@ -30,6 +44,7 @@ export default function SettingsPage() {
     event.preventDefault()
     if (!user) return
     setError(null)
+    setMessage(null)
     const { data, error: updateError } = await supabase
       .from("profiles")
       .update({ username: username.trim() || null })
@@ -46,66 +61,200 @@ export default function SettingsPage() {
 
   const saveTimer = (event: React.FormEvent) => {
     event.preventDefault()
+    setError(null)
     updateSettings(focusMinutes, shortBreakMinutes, longBreakMinutes)
     setMessage("Timer defaults saved on this device.")
   }
 
-  const requestNotifications = async () => {
+  const enableNotifications = async () => {
+    setError(null)
+    setMessage(null)
     if (!("Notification" in window)) {
       setError("This browser does not support desktop notifications.")
       return
     }
-    const permission = await Notification.requestPermission()
-    setMessage(permission === "granted" ? "Timer notifications enabled." : "Notification permission was not granted.")
+    await requestNotificationPermission()
+    const result = notificationPermission()
+    rerender()
+    setMessage(result === "granted" ? "Timer notifications enabled." : "Notification permission was not granted.")
   }
 
+  const permissionBadge =
+    permission === "granted"
+      ? { label: "Enabled", className: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border-emerald-500/25" }
+      : permission === "denied"
+        ? { label: "Blocked", className: "bg-rose-500/12 text-rose-700 dark:text-rose-400 border-rose-500/25" }
+        : permission === "default"
+          ? { label: "Off", className: "bg-[var(--surface-chip)] text-muted border-[var(--surface-border)]" }
+          : { label: "Unsupported", className: "bg-[var(--surface-chip)] text-subtle border-[var(--surface-border)]" }
+
   return (
-    <div className="mx-auto max-w-4xl space-y-8 pb-12">
+    <div className="mx-auto max-w-3xl space-y-6 animate-slide-up sm:space-y-8">
       <header>
-        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
-        <p className="mt-2 text-zinc-400">Manage your profile, timer defaults, and notification permission.</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-heading sm:text-3xl">Settings</h1>
+        <p className="mt-1 text-sm text-muted">Customize your appearance, profile, timer defaults, and notifications.</p>
       </header>
 
       {(message || error) && (
-        <div role="status" className={`flex items-center gap-2 rounded-xl border p-4 ${error ? "border-red-500/40 bg-red-500/10 text-red-200" : "border-emerald-500/40 bg-emerald-500/10 text-emerald-100"}`}>
-          <Check size={18} />
-          {error ?? message}
+        <div
+          role="status"
+          className={`flex items-center gap-2.5 rounded-xl border p-3.5 text-sm ${
+            error
+              ? "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-200"
+              : "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200"
+          }`}
+        >
+          {error ? <AlertCircle size={16} className="shrink-0 text-rose-500" /> : <Check size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400" />}
+          <span>{error ?? message}</span>
         </div>
       )}
 
-      <section className="rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-6">
-        <h2 className="mb-5 flex items-center gap-2 text-xl font-bold"><User className="text-[var(--color-primary)]" />Profile</h2>
+      {/* Appearance */}
+      <section className="surface-card p-5 sm:p-6">
+        <div className="mb-5 flex items-center gap-2.5">
+          <Palette size={17} className="text-muted" />
+          <div>
+            <h2 className="text-base font-semibold text-heading">Appearance</h2>
+            <p className="text-xs text-subtle">Switch between minimalist dark mode and soft blush pink &amp; purple light mode.</p>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setTheme("light")}
+            className={`flex items-center justify-between gap-3 rounded-xl border p-4 text-left transition-all ${
+              theme === "light"
+                ? "border-[var(--color-primary)] bg-[var(--surface-chip)] ring-1 ring-[var(--color-primary)]/30"
+                : "border-[var(--surface-border)] bg-[var(--surface-inset)] hover:border-[var(--surface-border-strong)]"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-pink-400 to-purple-500 text-white shadow-sm">
+                <Sun size={16} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-heading">Light</p>
+                <p className="text-xs text-subtle">Blush pink &amp; lavender</p>
+              </div>
+            </div>
+            {theme === "light" && <Check size={16} className="text-[var(--color-primary)]" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTheme("dark")}
+            className={`flex items-center justify-between gap-3 rounded-xl border p-4 text-left transition-all ${
+              theme === "dark"
+                ? "border-[var(--color-primary)] bg-[var(--surface-chip)] ring-1 ring-[var(--color-primary)]/30"
+                : "border-[var(--surface-border)] bg-[var(--surface-inset)] hover:border-[var(--surface-border-strong)]"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-zinc-900 text-zinc-100 shadow-sm">
+                <Moon size={16} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-heading">Dark</p>
+                <p className="text-xs text-subtle">Minimal obsidian</p>
+              </div>
+            </div>
+            {theme === "dark" && <Check size={16} className="text-[var(--color-primary)]" />}
+          </button>
+        </div>
+
+        <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-inset)] px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <Sparkles size={15} className="text-[var(--color-primary)]" />
+            <div>
+              <p className="text-xs font-medium text-heading">Dynamic background</p>
+              <p className="text-[11px] text-subtle">Drifting flowers, shapes, and dots behind the workspace.</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={animatedBg}
+            onClick={() => setAnimatedBg(!animatedBg)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/40 ${
+              animatedBg ? "bg-[var(--color-primary)]" : "bg-[var(--track-bg)]"
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
+                animatedBg ? "translate-x-5" : "translate-x-1"
+              }`}
+            />
+          </button>
+        </div>
+      </section>
+
+      <section className="surface-card p-5 sm:p-6">
+        <div className="mb-5 flex items-center gap-2.5">
+          <User size={17} className="text-muted" />
+          <div>
+            <h2 className="text-base font-semibold text-heading">Profile</h2>
+            <p className="text-xs text-subtle">How your account appears across OneStep.</p>
+          </div>
+        </div>
         <form onSubmit={saveProfile} className="space-y-4">
           <label className="block">
-            <span className="mb-1 block text-sm font-medium text-zinc-400">Username</span>
-            <input value={username} onChange={(event) => setUsername(event.target.value)} className={inputClass} />
+            <span className="mb-1.5 block text-xs font-medium text-muted">Username</span>
+            <input value={username} onChange={(event) => setUsername(event.target.value)} className="input-field" />
           </label>
           <label className="block">
-            <span className="mb-1 block text-sm font-medium text-zinc-400">Email</span>
-            <input value={user?.email ?? ""} disabled className={`${inputClass} opacity-60`} />
+            <span className="mb-1.5 block text-xs font-medium text-muted">Email</span>
+            <input value={user?.email ?? ""} disabled className="input-field opacity-60" />
           </label>
-          <button type="submit" className="flex items-center gap-2 rounded-xl bg-[var(--color-primary)] px-5 py-2.5 font-bold text-white">
-            <Save size={18} />Save profile
-          </button>
+          <div className="pt-1">
+            <button type="submit" className="btn-primary">
+              <Save size={15} />
+              <span>Save profile</span>
+            </button>
+          </div>
         </form>
       </section>
 
-      <section className="rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-6">
-        <h2 className="mb-5 flex items-center gap-2 text-xl font-bold"><Clock className="text-[var(--color-primary)]" />Timer defaults</h2>
-        <form onSubmit={saveTimer} className="grid gap-4 sm:grid-cols-3">
-          <DurationInput label="Focus" value={focusMinutes} onChange={setFocusMinutes} />
-          <DurationInput label="Short break" value={shortBreakMinutes} onChange={setShortBreakMinutes} />
-          <DurationInput label="Long break" value={longBreakMinutes} onChange={setLongBreakMinutes} />
-          <button type="submit" className="flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-5 py-2.5 font-bold text-white sm:col-span-3 sm:w-fit">
-            <Save size={18} />Save timer defaults
-          </button>
+      <section className="surface-card p-5 sm:p-6">
+        <div className="mb-5 flex items-center gap-2.5">
+          <Clock size={17} className="text-muted" />
+          <div>
+            <h2 className="text-base font-semibold text-heading">Timer defaults</h2>
+            <p className="text-xs text-subtle">Saved locally on this device for your Pomodoro timer.</p>
+          </div>
+        </div>
+        <form onSubmit={saveTimer} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <DurationInput label="Focus" value={focusMinutes} onChange={setFocusMinutes} />
+            <DurationInput label="Short break" value={shortBreakMinutes} onChange={setShortBreakMinutes} />
+            <DurationInput label="Long break" value={longBreakMinutes} onChange={setLongBreakMinutes} />
+          </div>
+          <div className="pt-1">
+            <button type="submit" className="btn-primary">
+              <Save size={15} />
+              <span>Save timer defaults</span>
+            </button>
+          </div>
         </form>
       </section>
 
-      <section className="rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-6">
-        <h2 className="mb-2 flex items-center gap-2 text-xl font-bold"><Bell className="text-[var(--color-primary)]" />Timer notifications</h2>
-        <p className="mb-5 text-sm text-zinc-400">Permission is requested from a button click so browsers can reliably display completion notifications. An alarm also plays when a focus or break period ends.</p>
-        <button type="button" onClick={() => void requestNotifications()} className="rounded-xl border border-[var(--surface-border)] bg-zinc-900 px-5 py-2.5 font-bold text-white hover:border-[var(--color-primary)]">
+      <section className="surface-card p-5 sm:p-6">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Bell size={17} className="text-muted" />
+            <div>
+              <h2 className="text-base font-semibold text-heading">Timer notifications</h2>
+              <p className="text-xs text-subtle">Desktop alerts and audio cues when a focus or break period ends.</p>
+            </div>
+          </div>
+          <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${permissionBadge.className}`}>
+            {permissionBadge.label}
+          </span>
+        </div>
+        <p className="mb-4 text-xs leading-relaxed text-muted">
+          Permission is requested from a button click so browsers can reliably display completion notifications. An alarm also plays when a focus or break period ends.
+        </p>
+        <button type="button" onClick={() => void enableNotifications()} className="btn-secondary">
           Enable notifications
         </button>
       </section>
@@ -113,13 +262,18 @@ export default function SettingsPage() {
   )
 }
 
-const inputClass = "w-full rounded-xl border border-[var(--surface-border)] bg-zinc-900 px-4 py-2.5 text-white focus:border-[var(--color-primary)] focus:outline-none"
-
 function DurationInput({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-sm font-medium text-zinc-400">{label} minutes</span>
-      <input type="number" min="1" max="180" value={value} onChange={(event) => onChange(Number.parseInt(event.target.value, 10) || 1)} className={inputClass} />
+      <span className="mb-1.5 block text-xs font-medium text-muted">{label} (min)</span>
+      <input
+        type="number"
+        min="1"
+        max="180"
+        value={value}
+        onChange={(event) => onChange(Number.parseInt(event.target.value, 10) || 1)}
+        className="input-field tabular-nums"
+      />
     </label>
   )
 }

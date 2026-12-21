@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Eye, EyeOff, Lock, Mail, Target, User } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Lock, Mail, Moon, Sun, Target, User } from "lucide-react";
+import { useTheme } from "@/components/providers/ThemeProvider";
 
 export default function LoginPage() {
   const [isLogin, setIsLogin] = useState(true);
@@ -16,8 +17,9 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  
+
   const router = useRouter();
+  const { theme, toggleTheme } = useTheme();
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,8 +46,8 @@ export default function LoginPage() {
           options: {
             data: {
               username: username,
-            }
-          }
+            },
+          },
         });
         if (error) throw error;
         await supabase.auth.signOut();
@@ -74,33 +76,40 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--background)] p-4 text-[var(--foreground)]">
-      <div className="w-full max-w-md animate-in fade-in slide-in-from-bottom-8 duration-700">
-        <div className="mb-8 flex flex-col items-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-[var(--color-primary)] to-[var(--color-success)] text-white shadow-xl shadow-[var(--color-primary)]/20">
-            <Target size={36} />
+    <div className="relative flex min-h-screen items-center justify-center px-4 py-10 text-[var(--foreground)]">
+      <button
+        type="button"
+        onClick={toggleTheme}
+        aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+        title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+        className="btn-secondary fixed right-4 top-4 px-3 py-2 text-xs sm:right-6 sm:top-6"
+      >
+        {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+        <span>{theme === "dark" ? "Light" : "Dark"}</span>
+      </button>
+
+      <div className="relative w-full max-w-sm animate-slide-up">
+        <div className="mb-8 flex flex-col items-center text-center">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] shadow-sm">
+            <Target size={22} strokeWidth={2.25} />
           </div>
-          <h1 className="mt-6 text-3xl font-extrabold tracking-tight">OneStep</h1>
-          <p className="mt-2 text-zinc-400">Level up your productivity.</p>
+          <h1 className="mt-4 text-2xl font-semibold tracking-tight text-heading">OneStep</h1>
+          <p className="mt-1.5 text-sm text-muted">Focused work, one step at a time.</p>
         </div>
 
-        <div className="rounded-3xl border border-[var(--surface-border)] bg-[var(--surface)]/50 p-8 shadow-2xl backdrop-blur-xl">
-          <div className="mb-8 flex rounded-xl bg-zinc-900/50 p-1">
+        <div className="surface-card p-6 shadow-xl shadow-black/10 dark:shadow-black/40 sm:p-7">
+          <div className="segmented-control mb-6 grid grid-cols-2">
             <button
               type="button"
               onClick={() => switchMode(true)}
-              className={`w-1/2 rounded-lg py-2.5 text-sm font-semibold transition-all ${
-                isLogin ? "bg-[var(--surface-border)] text-white shadow-sm" : "text-zinc-400 hover:text-white"
-              }`}
+              className={`py-2 text-xs ${isLogin ? "segmented-btn-active" : "segmented-btn"}`}
             >
               Login
             </button>
             <button
               type="button"
               onClick={() => switchMode(false)}
-              className={`w-1/2 rounded-lg py-2.5 text-sm font-semibold transition-all ${
-                !isLogin ? "bg-[var(--surface-border)] text-white shadow-sm" : "text-zinc-400 hover:text-white"
-              }`}
+              className={`py-2 text-xs ${!isLogin ? "segmented-btn-active" : "segmented-btn"}`}
             >
               Sign Up
             </button>
@@ -108,53 +117,53 @@ export default function LoginPage() {
 
           <form onSubmit={handleAuth} className="space-y-4">
             {!isLogin && (
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-zinc-400">Username</label>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-muted">Username</label>
                 <div className="relative">
-                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-zinc-500">
-                    <User size={18} />
+                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-subtle">
+                    <User size={16} />
                   </div>
                   <input
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     required={!isLogin}
-                    className="w-full rounded-xl border border-[var(--surface-border)] bg-zinc-900/50 py-3 pl-10 pr-4 text-white placeholder-zinc-500 transition-colors focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
-                    placeholder="hero_player_1"
+                    className="input-field pl-9"
+                    placeholder="your_handle"
                   />
                 </div>
               </div>
             )}
 
-            <div className="space-y-1">
-              <label className="text-sm font-medium text-zinc-400">Email Address</label>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-muted">Email Address</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-zinc-500">
-                  <Mail size={18} />
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-subtle">
+                  <Mail size={16} />
                 </div>
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-[var(--surface-border)] bg-zinc-900/50 py-3 pl-10 pr-4 text-white placeholder-zinc-500 transition-colors focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+                  className="input-field pl-9"
                   placeholder="you@example.com"
                 />
               </div>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-sm font-medium text-zinc-400">Password</label>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-muted">Password</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-zinc-500">
-                  <Lock size={18} />
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-subtle">
+                  <Lock size={16} />
                 </div>
                 <input
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-[var(--surface-border)] bg-zinc-900/50 py-3 pl-10 pr-12 text-white placeholder-zinc-500 transition-colors focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+                  className="input-field pl-9 pr-11"
                   placeholder="••••••••"
                 />
                 <button
@@ -162,26 +171,26 @@ export default function LoginPage() {
                   onClick={() => setShowPassword((visible) => !visible)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   aria-pressed={showPassword}
-                  className="absolute inset-y-0 right-0 flex items-center px-3 text-zinc-500 hover:text-white"
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-subtle transition-colors hover:text-heading"
                 >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
             </div>
 
             {!isLogin && (
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-zinc-400">Confirm Password</label>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-muted">Confirm Password</label>
                 <div className="relative">
-                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-zinc-500">
-                    <Lock size={18} />
+                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-subtle">
+                    <Lock size={16} />
                   </div>
                   <input
                     type={showConfirmPassword ? "text" : "password"}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     required
-                    className="w-full rounded-xl border border-[var(--surface-border)] bg-zinc-900/50 py-3 pl-10 pr-12 text-white placeholder-zinc-500 transition-colors focus:border-[var(--color-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-primary)]"
+                    className="input-field pl-9 pr-11"
                     placeholder="Re-enter your password"
                   />
                   <button
@@ -189,23 +198,23 @@ export default function LoginPage() {
                     onClick={() => setShowConfirmPassword((visible) => !visible)}
                     aria-label={showConfirmPassword ? "Hide confirmed password" : "Show confirmed password"}
                     aria-pressed={showConfirmPassword}
-                    className="absolute inset-y-0 right-0 flex items-center px-3 text-zinc-500 hover:text-white"
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-subtle transition-colors hover:text-heading"
                   >
-                    {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </div>
             )}
 
             {success && (
-              <div role="status" className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">
-                <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
+              <div role="status" className="flex items-start gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs leading-relaxed text-emerald-700 dark:text-emerald-200">
+                <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>{success}</span>
               </div>
             )}
 
             {error && (
-              <div className="rounded-lg bg-[var(--color-danger)]/10 p-3 text-sm text-[var(--color-danger)]">
+              <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs leading-relaxed text-rose-700 dark:text-rose-300">
                 {error}
               </div>
             )}
@@ -213,12 +222,12 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="mt-2 flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[var(--color-primary)] to-[var(--color-success)] py-3 font-bold text-white shadow-lg transition-transform hover:scale-[1.02] active:scale-95 disabled:opacity-70 disabled:hover:scale-100"
+              className="btn-primary mt-2 w-full py-2.5"
             >
               {loading ? (
-                <span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
               ) : (
-                isLogin ? "Enter the Arena" : "Create Account"
+                isLogin ? "Continue" : "Create Account"
               )}
             </button>
           </form>

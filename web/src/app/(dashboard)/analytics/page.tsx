@@ -41,6 +41,7 @@ import {
   startOfDay,
   subDays,
 } from "date-fns"
+import { useTheme } from "@/components/providers/ThemeProvider"
 import { useTaskStore } from "@/store/taskStore"
 import { usePomodoroStore } from "@/store/pomodoroStore"
 import { useHabitStore } from "@/store/habitStore"
@@ -51,34 +52,44 @@ type Tab = typeof TABS[number]
 type RangePreset = "weekly" | "monthly" | "yearly" | "allTime" | "custom"
 
 const RANGE_PRESETS: { value: RangePreset; label: string }[] = [
-  { value: "weekly", label: "Weekly" },
-  { value: "monthly", label: "Monthly" },
-  { value: "yearly", label: "Yearly" },
-  { value: "allTime", label: "All time" },
+  { value: "weekly", label: "7D" },
+  { value: "monthly", label: "30D" },
+  { value: "yearly", label: "1Y" },
+  { value: "allTime", label: "All" },
   { value: "custom", label: "Custom" },
 ]
 
 const PROJECT_CHART_COLORS = [
+  "#9333ea",
+  "#ec4899",
   "#3b82f6",
   "#10b981",
-  "#a855f7",
   "#f59e0b",
   "#ef4444",
   "#06b6d4",
-  "#ec4899",
   "#84cc16",
   "#f97316",
   "#6366f1",
 ]
 
-const tooltipStyle = {
-  backgroundColor: "#18181b",
-  borderColor: "#3f3f46",
-  borderRadius: "12px",
-  color: "#fff",
-}
-
 export default function AnalyticsPage() {
+  const { theme } = useTheme()
+  const isLight = theme === "light"
+
+  const tooltipStyle = {
+    backgroundColor: isLight ? "#ffffff" : "#141418",
+    borderColor: isLight ? "rgba(168, 85, 247, 0.22)" : "rgba(255, 255, 255, 0.1)",
+    borderRadius: "12px",
+    color: isLight ? "#261630" : "#f4f4f5",
+    fontSize: "12px",
+  }
+  const gridStroke = isLight ? "rgba(147, 51, 234, 0.1)" : "rgba(255, 255, 255, 0.06)"
+  const tickFill = isLight ? "#6c537d" : "#71717a"
+  const tickLabelFill = isLight ? "#4c355d" : "#a1a1aa"
+  const cursorFill = isLight ? "rgba(168, 85, 247, 0.06)" : "rgba(255, 255, 255, 0.03)"
+  const primarySeries = isLight ? "#9333ea" : "#3b82f6"
+  const secondarySeries = isLight ? "#ec4899" : "#8b5cf6"
+
   const [activeTab, setActiveTab] = useState<Tab>("Overview")
   const [rangePreset, setRangePreset] = useState<RangePreset>("weekly")
   const [startDate, setStartDate] = useState(format(subDays(new Date(), 6), "yyyy-MM-dd"))
@@ -253,7 +264,7 @@ export default function AnalyticsPage() {
   const taskEstimateComparison = useMemo(() => filteredTasks
     .filter((task) => task.estimated_time || actualMinutesByTask.get(task.id))
     .map((task) => ({
-      name: task.title.length > 18 ? `${task.title.slice(0, 18)}…` : task.title,
+      name: task.title.length > 16 ? `${task.title.slice(0, 16)}…` : task.title,
       planned: task.estimated_time ?? 0,
       actual: actualMinutesByTask.get(task.id) ?? 0,
     }))
@@ -312,43 +323,62 @@ export default function AnalyticsPage() {
   }).sort((a, b) => b.rate - a.rate), [days.length, filteredLogs, habits])
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8 pb-12">
+    <div className="mx-auto max-w-6xl space-y-6 animate-slide-up sm:space-y-8">
       <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Analytics</h1>
-          <p className="mt-2 text-zinc-400">Understand when you focus, what receives your time, and how consistently you follow through.</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-heading sm:text-3xl">Analytics</h1>
+          <p className="mt-1 text-sm text-muted">Patterns across your focus time, projects, tasks, and habits.</p>
         </div>
-        <div className="flex max-w-3xl flex-col gap-2">
-          <div className="flex flex-wrap gap-1 rounded-xl border border-[var(--surface-border)] bg-zinc-900 p-1.5">
+        <div className="flex flex-col items-start gap-2 md:items-end">
+          <div className="segmented-control inline-flex flex-wrap gap-1">
             {RANGE_PRESETS.map((preset) => (
               <button
                 key={preset.value}
                 type="button"
                 onClick={() => applyRangePreset(preset.value)}
-                className={`rounded-lg px-3 py-2 text-xs font-bold transition-colors ${rangePreset === preset.value ? "bg-[var(--color-primary)] text-white" : "text-zinc-400 hover:text-white"}`}
+                className={`px-3 py-1.5 text-xs ${
+                  rangePreset === preset.value ? "segmented-btn-active" : "segmented-btn"
+                }`}
               >
                 {preset.label}
               </button>
             ))}
           </div>
           {rangePreset === "custom" && (
-            <div className="flex flex-col gap-2 rounded-xl border border-[var(--surface-border)] bg-zinc-900 p-3 sm:flex-row sm:items-center">
-              <CalendarIcon size={16} className="hidden text-zinc-400 sm:block" />
-              <input aria-label="Analytics start date" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} className="bg-transparent text-sm font-medium text-white focus:outline-none" />
-              <span className="hidden text-zinc-600 sm:inline">to</span>
-              <input aria-label="Analytics end date" type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} className="bg-transparent text-sm font-medium text-white focus:outline-none" />
+            <div className="surface-card flex flex-wrap items-center gap-2 rounded-xl px-3 py-2">
+              <CalendarIcon size={14} className="text-subtle" />
+              <input
+                aria-label="Analytics start date"
+                type="date"
+                value={startDate}
+                onChange={(event) => setStartDate(event.target.value)}
+                className="bg-transparent text-xs font-medium text-heading focus:outline-none"
+              />
+              <span className="text-xs text-subtle">to</span>
+              <input
+                aria-label="Analytics end date"
+                type="date"
+                value={endDate}
+                onChange={(event) => setEndDate(event.target.value)}
+                className="bg-transparent text-xs font-medium text-heading focus:outline-none"
+              />
             </div>
           )}
         </div>
       </header>
 
-      <nav className="grid grid-cols-2 rounded-2xl bg-[var(--surface-border)]/50 p-1 sm:grid-cols-4" aria-label="Analytics sections">
+      <nav
+        className="segmented-control grid grid-cols-2 sm:inline-grid sm:grid-cols-4"
+        aria-label="Analytics sections"
+      >
         {TABS.map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => setActiveTab(tab)}
-            className={`rounded-xl px-4 py-3 text-sm font-bold ${activeTab === tab ? "bg-[var(--color-primary)] text-white shadow-lg" : "text-zinc-400 hover:text-white"}`}
+            className={`px-4 py-2 text-xs sm:px-5 sm:text-sm ${
+              activeTab === tab ? "segmented-btn-active" : "segmented-btn"
+            }`}
           >
             {tab}
           </button>
@@ -356,48 +386,53 @@ export default function AnalyticsPage() {
       </nav>
 
       {activeTab === "Overview" && (
-        <div className="space-y-6">
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            <StatCard label="Total focus" value={`${Math.round(focusStats.total / 60 * 10) / 10}h`} icon={Clock} />
-            <StatCard label="Average per day" value={`${focusStats.average.toFixed(1)}m`} icon={TrendingUp} />
+        <div className="space-y-5">
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-5">
+            <StatCard label="Total focus" value={`${Math.round((focusStats.total / 60) * 10) / 10}h`} icon={Clock} />
+            <StatCard label="Daily average" value={`${focusStats.average.toFixed(1)}m`} icon={TrendingUp} />
             <StatCard label="Std. deviation" value={`${focusStats.standardDeviation.toFixed(1)}m`} icon={Activity} />
-            <StatCard label="Most productive" value={`${focusStats.most.date} · ${focusStats.most.focusMinutes}m`} icon={Zap} />
-            <StatCard label="Least productive" value={`${focusStats.least.date} · ${focusStats.least.focusMinutes}m`} icon={Gauge} />
+            <StatCard label="Peak day" value={`${focusStats.most.date} · ${focusStats.most.focusMinutes}m`} icon={Zap} />
+            <StatCard label="Lowest day" value={`${focusStats.least.date} · ${focusStats.least.focusMinutes}m`} icon={Gauge} />
           </section>
           <ChartGrid>
             <ChartCard title="Focus time over time" description="Daily focused minutes in the selected period.">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={focusDaily}>
-                  <defs><linearGradient id="focusGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} /><stop offset="95%" stopColor="#3b82f6" stopOpacity={0} /></linearGradient></defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                  <XAxis dataKey="date" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
-                  <YAxis tick={{ fill: "#a1a1aa" }} />
+                <AreaChart data={focusDaily} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="focusGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={primarySeries} stopOpacity={0.3} />
+                      <stop offset="95%" stopColor={primarySeries} stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
                   <Tooltip contentStyle={tooltipStyle} />
-                  <Area type="monotone" dataKey="focusMinutes" name="Focus minutes" stroke="#3b82f6" strokeWidth={3} fill="url(#focusGradient)" />
+                  <Area type="monotone" dataKey="focusMinutes" name="Focus minutes" stroke={primarySeries} strokeWidth={2.5} fill="url(#focusGradient)" />
                 </AreaChart>
               </ResponsiveContainer>
             </ChartCard>
-            <ChartCard title="Hourly distribution" description="When sessions start and how many minutes they contain.">
+            <ChartCard title="Hourly distribution" description="When sessions start and total minutes per hour.">
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={hourlyDistribution}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                  <XAxis dataKey="hour" tick={{ fill: "#a1a1aa", fontSize: 10 }} />
-                  <YAxis yAxisId="left" tick={{ fill: "#a1a1aa" }} allowDecimals={false} />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fill: "#a1a1aa" }} />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Legend />
-                  <Bar yAxisId="left" dataKey="sessions" name="Sessions" fill="#a855f7" />
-                  <Line yAxisId="right" type="monotone" dataKey="minutes" name="Minutes" stroke="#10b981" strokeWidth={3} />
+                <ComposedChart data={hourlyDistribution} margin={{ top: 8, right: 0, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis dataKey="hour" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 10 }} />
+                  <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} allowDecimals={false} />
+                  <YAxis yAxisId="right" orientation="right" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                  <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+                  <Bar yAxisId="left" dataKey="sessions" name="Sessions" fill={secondarySeries} radius={[4, 4, 0, 0]} />
+                  <Line yAxisId="right" type="monotone" dataKey="minutes" name="Minutes" stroke="#10b981" strokeWidth={2.5} dot={false} />
                 </ComposedChart>
               </ResponsiveContainer>
             </ChartCard>
-            <ChartCard title="Session length distribution" description="See whether your work happens in short bursts or sustained blocks.">
+            <ChartCard title="Session length distribution" description="Short bursts vs sustained deep-work blocks.">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={sessionDurationDistribution}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                  <XAxis dataKey="range" tick={{ fill: "#a1a1aa" }} />
-                  <YAxis allowDecimals={false} tick={{ fill: "#a1a1aa" }} />
-                  <Tooltip contentStyle={tooltipStyle} />
+                <BarChart data={sessionDurationDistribution} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis dataKey="range" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
                   <Bar dataKey="count" name="Sessions" fill="#10b981" radius={[5, 5, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
@@ -407,33 +442,35 @@ export default function AnalyticsPage() {
       )}
 
       {activeTab === "Projects" && (
-        <div className="space-y-6">
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-5">
+          <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <StatCard label="Active projects" value={String(projects.filter((project) => project.status === "active").length)} icon={FolderKanban} />
-            <StatCard label="Project focus time" value={`${Math.round(filteredSessions.reduce((sum, session) => sum + session.duration, 0) / 60 * 10) / 10}h`} icon={Clock} />
-            <StatCard label="Project tasks completed" value={String(completedTasks.length)} icon={CheckCircle2} />
-            <StatCard label="Most focused project" value={projectTotals[0]?.name ?? "—"} icon={Target} />
+            <StatCard label="Project focus" value={`${Math.round((filteredSessions.reduce((sum, session) => sum + session.duration, 0) / 60) * 10) / 10}h`} icon={Clock} />
+            <StatCard label="Tasks completed" value={String(completedTasks.length)} icon={CheckCircle2} />
+            <StatCard label="Top project" value={projectTotals[0]?.name ?? "—"} icon={Target} />
           </section>
           <ChartGrid>
             <ChartCard title="Project time over time" description="Daily focus minutes for each project.">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={projectTimeline}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                  <XAxis dataKey="date" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
-                  <YAxis tick={{ fill: "#a1a1aa" }} />
+                <LineChart data={projectTimeline} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
                   <Tooltip contentStyle={tooltipStyle} />
-                  <Legend />
-                  {projectTotals.map((project) => <Line key={project.id} type="monotone" dataKey={project.id} name={project.name} stroke={project.color} strokeWidth={2.5} dot={false} />)}
+                  <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+                  {projectTotals.map((project) => (
+                    <Line key={project.id} type="monotone" dataKey={project.id} name={project.name} stroke={project.color} strokeWidth={2} dot={false} />
+                  ))}
                 </LineChart>
               </ResponsiveContainer>
             </ChartCard>
-            <ChartCard title="Total focus by project" description="Compare the total attention each project received.">
+            <ChartCard title="Total focus by project" description="Compare attention across projects.">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={projectTotals} layout="vertical" margin={{ left: 25 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" horizontal={false} />
-                  <XAxis type="number" tick={{ fill: "#a1a1aa" }} />
-                  <YAxis type="category" dataKey="name" width={95} tick={{ fill: "#a1a1aa", fontSize: 11 }} />
-                  <Tooltip contentStyle={tooltipStyle} />
+                <BarChart data={projectTotals} layout="vertical" margin={{ left: 10, right: 12 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
+                  <XAxis type="number" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <YAxis type="category" dataKey="name" width={90} axisLine={false} tickLine={false} tick={{ fill: tickLabelFill, fontSize: 11 }} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
                   <Bar dataKey="minutes" name="Focus minutes" radius={[0, 5, 5, 0]}>
                     {projectTotals.map((project) => <Cell key={project.id} fill={project.color} />)}
                   </Bar>
@@ -442,25 +479,25 @@ export default function AnalyticsPage() {
             </ChartCard>
             <ChartCard title="Planned vs actual project time" description="Task estimates compared with task-linked focus minutes.">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={projectPlanComparison}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                  <XAxis dataKey="metric" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
-                  <YAxis tick={{ fill: "#a1a1aa" }} />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Legend />
-                  {projectTotals.map((project) => <Bar key={project.id} dataKey={project.id} name={project.name} fill={project.color} />)}
+                <BarChart data={projectPlanComparison} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis dataKey="metric" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                  <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+                  {projectTotals.map((project) => <Bar key={project.id} dataKey={project.id} name={project.name} fill={project.color} radius={[4, 4, 0, 0]} />)}
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>
             <ChartCard title="Tasks completed by project" description="Completed work alongside total project workload.">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={projectTaskComparison}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                  <XAxis dataKey="metric" tick={{ fill: "#a1a1aa", fontSize: 11 }} />
-                  <YAxis allowDecimals={false} tick={{ fill: "#a1a1aa" }} />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Legend />
-                  {projectTotals.map((project) => <Bar key={project.id} dataKey={project.id} name={project.name} fill={project.color} />)}
+                <BarChart data={projectTaskComparison} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis dataKey="metric" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                  <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+                  {projectTotals.map((project) => <Bar key={project.id} dataKey={project.id} name={project.name} fill={project.color} radius={[4, 4, 0, 0]} />)}
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>
@@ -469,8 +506,8 @@ export default function AnalyticsPage() {
       )}
 
       {activeTab === "Tasks" && (
-        <div className="space-y-6">
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-5">
+          <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <StatCard label="Before deadline" value={`${beforeDeadlineRate}%`} icon={Target} />
             <StatCard label="Completed" value={String(completedTasks.length)} icon={CheckCircle2} />
             <StatCard label="Open" value={String(filteredTasks.filter((task) => task.status !== "completed").length)} icon={BarChart3} />
@@ -480,41 +517,41 @@ export default function AnalyticsPage() {
             <ChartCard title="Estimated vs actual task time" description="Actual time is the sum of task-linked Pomodoros.">
               {taskEstimateComparison.length ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={taskEstimateComparison}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                    <XAxis dataKey="name" tick={{ fill: "#a1a1aa", fontSize: 10 }} />
-                    <YAxis tick={{ fill: "#a1a1aa" }} />
-                    <Tooltip contentStyle={tooltipStyle} />
-                    <Legend />
-                    <Bar dataKey="planned" name="Planned minutes" fill="#3b82f6" />
-                    <Bar dataKey="actual" name="Actual minutes" fill="#10b981" />
+                  <BarChart data={taskEstimateComparison} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 10 }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                    <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+                    <Bar dataKey="planned" name="Planned min" fill={primarySeries} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="actual" name="Actual min" fill="#10b981" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : <EmptyChart message="Task estimates and task-linked Pomodoros will appear here." />}
             </ChartCard>
             <ChartCard title="Task volume vs focus time" description="Created and completed tasks compared with daily focus.">
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={taskTimeline}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                  <XAxis dataKey="date" tick={{ fill: "#a1a1aa", fontSize: 10 }} />
-                  <YAxis yAxisId="tasks" allowDecimals={false} tick={{ fill: "#a1a1aa" }} />
-                  <YAxis yAxisId="time" orientation="right" tick={{ fill: "#a1a1aa" }} />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Legend />
-                  <Bar yAxisId="tasks" dataKey="created" name="Created" fill="#a855f7" />
-                  <Bar yAxisId="tasks" dataKey="completed" name="Completed" fill="#10b981" />
-                  <Line yAxisId="time" type="monotone" dataKey="focusMinutes" name="Focus minutes" stroke="#3b82f6" strokeWidth={3} />
+                <ComposedChart data={taskTimeline} margin={{ top: 8, right: 0, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 10 }} />
+                  <YAxis yAxisId="tasks" allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <YAxis yAxisId="time" orientation="right" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                  <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+                  <Bar yAxisId="tasks" dataKey="created" name="Created" fill={secondarySeries} radius={[4, 4, 0, 0]} />
+                  <Bar yAxisId="tasks" dataKey="completed" name="Completed" fill="#10b981" radius={[4, 4, 0, 0]} />
+                  <Line yAxisId="time" type="monotone" dataKey="focusMinutes" name="Focus min" stroke={primarySeries} strokeWidth={2.5} dot={false} />
                 </ComposedChart>
               </ResponsiveContainer>
             </ChartCard>
-            <ChartCard title="Completion by weekday" description="Uses the actual completion timestamp.">
+            <ChartCard title="Completion by weekday" description="Based on actual completion timestamps.">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={taskDayOfWeek}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fill: "#a1a1aa" }} />
-                  <YAxis allowDecimals={false} tick={{ fill: "#a1a1aa" }} />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Bar dataKey="completed" name="Completed tasks" fill="#3b82f6" radius={[5, 5, 0, 0]} />
+                <BarChart data={taskDayOfWeek} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                  <Bar dataKey="completed" name="Completed tasks" fill={primarySeries} radius={[5, 5, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </ChartCard>
@@ -523,38 +560,48 @@ export default function AnalyticsPage() {
       )}
 
       {activeTab === "Habits" && (
-        <div className="space-y-6">
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-5">
+          <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <StatCard label="Check-ins" value={String(filteredLogs.length)} icon={CheckCircle2} />
             <StatCard label="Daily mean" value={habitStats.mean.toFixed(2)} icon={Activity} />
             <StatCard label="Daily median" value={habitStats.median.toFixed(1)} icon={Target} />
             <StatCard label="Std. deviation" value={habitStats.standardDeviation.toFixed(2)} icon={Zap} />
           </section>
           <ChartGrid>
-            <ChartCard title="Habit consistency heatmap" description="Darker cells contain more check-ins.">
-              <div className="flex h-full content-start flex-wrap gap-2 overflow-y-auto">
-                {habitDaily.map((day) => (
-                  <div
-                    key={day.key}
-                    title={`${day.date}: ${day.checkIns} check-ins`}
-                    className="flex h-12 w-12 flex-col items-center justify-center rounded-xl border border-[var(--surface-border)]"
-                    style={{ backgroundColor: day.checkIns ? `rgba(16, 185, 129, ${Math.min(1, 0.25 + day.checkIns * 0.15)})` : "#09090b" }}
-                  >
-                    <span className="text-[10px] text-zinc-400">{day.date}</span>
-                    <span className="font-bold">{day.checkIns}</span>
-                  </div>
-                ))}
+            <ChartCard title="Habit consistency heatmap" description="Rich cells represent more check-ins.">
+              <div className="custom-scrollbar flex h-full content-start flex-wrap gap-1.5 overflow-y-auto pr-1">
+                {habitDaily.map((day) => {
+                  const activeBg = isLight
+                    ? `rgba(147, 51, 234, ${Math.min(0.85, 0.16 + day.checkIns * 0.14)})`
+                    : `rgba(16, 185, 129, ${Math.min(0.85, 0.2 + day.checkIns * 0.14)})`
+                  const emptyBg = isLight ? "rgba(168, 85, 247, 0.05)" : "rgba(255, 255, 255, 0.02)"
+                  return (
+                    <div
+                      key={day.key}
+                      title={`${day.date}: ${day.checkIns} check-ins`}
+                      className="flex h-11 w-11 flex-col items-center justify-center rounded-xl border border-[var(--surface-border)] tabular-nums"
+                      style={{ backgroundColor: day.checkIns ? activeBg : emptyBg }}
+                    >
+                      <span className={`text-[9px] ${day.checkIns && isLight && day.checkIns >= 3 ? "text-white/85" : "text-subtle"}`}>
+                        {day.date}
+                      </span>
+                      <span className={`text-xs font-semibold ${day.checkIns && isLight && day.checkIns >= 3 ? "text-white" : "text-heading"}`}>
+                        {day.checkIns}
+                      </span>
+                    </div>
+                  )
+                })}
               </div>
             </ChartCard>
-            <ChartCard title="Completion rate by habit" description="Check-ins compared with expected frequency in the selected period.">
+            <ChartCard title="Completion rate by habit" description="Check-ins vs expected frequency in the selected period.">
               {habitRates.length ? (
-                <div className="h-full overflow-y-auto pr-2">
-                  <ResponsiveContainer width="100%" height={Math.max(300, habitRates.length * 56)}>
-                    <BarChart data={habitRates} layout="vertical" margin={{ left: 10, right: 12 }} barCategoryGap={10}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" horizontal={false} />
-                      <XAxis type="number" domain={[0, 100]} tick={{ fill: "#a1a1aa" }} />
-                      <YAxis type="category" dataKey="name" width={190} interval={0} tick={<HabitNameTick />} />
-                      <Tooltip contentStyle={tooltipStyle} />
+                <div className="custom-scrollbar h-full overflow-y-auto pr-1">
+                  <ResponsiveContainer width="100%" height={Math.max(260, habitRates.length * 48)}>
+                    <BarChart data={habitRates} layout="vertical" margin={{ left: 4, right: 12 }} barCategoryGap={10}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
+                      <XAxis type="number" domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
+                      <YAxis type="category" dataKey="name" width={130} interval={0} axisLine={false} tickLine={false} tick={<HabitNameTick fill={tickLabelFill} />} />
+                      <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
                       <Bar dataKey="rate" name="Completion rate %" fill="#10b981" radius={[0, 5, 5, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -563,12 +610,18 @@ export default function AnalyticsPage() {
             </ChartCard>
             <ChartCard title="Habit check-ins over time" description="Daily check-in volume across all active habits.">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={habitDaily}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
-                  <XAxis dataKey="date" tick={{ fill: "#a1a1aa", fontSize: 10 }} />
-                  <YAxis allowDecimals={false} tick={{ fill: "#a1a1aa" }} />
+                <AreaChart data={habitDaily} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="habitGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={secondarySeries} stopOpacity={0.3} />
+                      <stop offset="95%" stopColor={secondarySeries} stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 10 }} />
+                  <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
                   <Tooltip contentStyle={tooltipStyle} />
-                  <Area type="monotone" dataKey="checkIns" name="Check-ins" stroke="#a855f7" fill="#a855f7" fillOpacity={0.25} />
+                  <Area type="monotone" dataKey="checkIns" name="Check-ins" stroke={secondarySeries} strokeWidth={2.5} fill="url(#habitGradient)" />
                 </AreaChart>
               </ResponsiveContainer>
             </ChartCard>
@@ -581,36 +634,37 @@ export default function AnalyticsPage() {
 
 function StatCard({ label, value, icon: Icon }: { label: string; value: string; icon: React.ComponentType<{ size?: number; className?: string }> }) {
   return (
-    <div className="rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-5">
-      <div className="flex items-center justify-between gap-3">
-        <div><p className="text-sm text-zinc-400">{label}</p><p className="mt-2 text-2xl font-bold">{value}</p></div>
-        <Icon size={24} className="shrink-0 text-[var(--color-primary)]" />
+    <div className="surface-card p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="truncate text-xs font-medium text-muted">{label}</p>
+        <Icon size={15} className="shrink-0 text-subtle" />
       </div>
+      <p className="mt-2.5 truncate text-xl font-semibold tracking-tight text-heading tabular-nums sm:text-2xl">{value}</p>
     </div>
   )
 }
 
 function ChartGrid({ children }: { children: React.ReactNode }) {
-  return <section className="grid gap-6 xl:grid-cols-2">{children}</section>
+  return <section className="grid gap-5 xl:grid-cols-2">{children}</section>
 }
 
 function ChartCard({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-5">
-      <h2 className="text-lg font-bold">{title}</h2>
-      <p className="mb-5 text-sm text-zinc-500">{description}</p>
-      <div className="h-80">{children}</div>
+    <div className="surface-card p-5">
+      <h2 className="text-base font-semibold text-heading">{title}</h2>
+      <p className="mb-4 mt-0.5 text-xs text-subtle">{description}</p>
+      <div className="h-64 sm:h-72">{children}</div>
     </div>
   )
 }
 
 function EmptyChart({ message }: { message: string }) {
-  return <div className="flex h-full items-center justify-center px-8 text-center text-sm text-zinc-500">{message}</div>
+  return <div className="flex h-full items-center justify-center px-6 text-center text-xs text-subtle">{message}</div>
 }
 
-function HabitNameTick({ x = 0, y = 0, payload }: { x?: number; y?: number; payload?: { value: string } }) {
+function HabitNameTick({ x = 0, y = 0, payload, fill = "#a1a1aa" }: { x?: number; y?: number; payload?: { value: string }; fill?: string }) {
   return (
-    <Text x={x - 8} y={y} width={175} textAnchor="end" verticalAnchor="middle" fill="#a1a1aa" fontSize={11}>
+    <Text x={x - 8} y={y} width={120} textAnchor="end" verticalAnchor="middle" fill={fill} fontSize={11}>
       {payload?.value ?? ""}
     </Text>
   )

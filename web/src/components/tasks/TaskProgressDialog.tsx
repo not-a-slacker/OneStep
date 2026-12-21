@@ -13,16 +13,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts"
+import { useTheme } from "@/components/providers/ThemeProvider"
 import { formatFocusMinutes, minuteAxisTicks, progressTimeline, type ProgressPoint } from "@/lib/taskProgress"
 import type { PomodoroSession } from "@/store/pomodoroStore"
 import type { Project } from "@/store/projectStore"
 import type { Task } from "@/store/taskStore"
-
-// Matches the other charts on the Tasks page. The brand blue passes the
-// dataviz palette checks against the #18181b card surface (contrast >= 3:1).
-const SERIES_COLOR = "#3b82f6"
-const AXIS_COLOR = "#71717a"
-const TICK_COLOR = "#a1a1aa"
 
 interface TaskProgressDialogProps {
   task: Task
@@ -31,11 +26,14 @@ interface TaskProgressDialogProps {
   onClose: () => void
 }
 
-/**
- * Opened from a task card: how far along the task is (the user's estimates,
- * entered on the Pomodoro page) against the focus time spent on it.
- */
 export default function TaskProgressDialog({ task, project, sessions, onClose }: TaskProgressDialogProps) {
+  const { theme } = useTheme()
+  const isLight = theme === "light"
+  const seriesColor = isLight ? "#9333ea" : "#3b82f6"
+  const axisColor = isLight ? "#8b729c" : "#71717a"
+  const tickColor = isLight ? "#6c537d" : "#a1a1aa"
+  const gridStroke = isLight ? "rgba(147, 51, 234, 0.1)" : "rgba(255, 255, 255, 0.06)"
+
   const completed = task.status === "completed"
   const points = useMemo(
     () => progressTimeline(sessions, task.id, completed ? task.completed_at ?? task.created_at : null),
@@ -55,8 +53,6 @@ export default function TaskProgressDialog({ task, project, sessions, onClose }:
   const estimate = task.estimated_time && task.estimated_time > 0 ? task.estimated_time : null
   const xAxis = minuteAxisTicks(Math.max(minutesSpent, estimate ?? 0, 1))
 
-  // Log rows, newest first, with the running total after each session so the
-  // list doubles as the chart's data table.
   const log = useMemo(() => {
     const rows: { session: PomodoroSession; minutesAfter: number }[] = []
     taskSessions.reduce((running, session) => {
@@ -69,26 +65,26 @@ export default function TaskProgressDialog({ task, project, sessions, onClose }:
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="task-progress-title"
       onKeyDown={(event) => event.key === "Escape" && onClose()}
     >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-6 shadow-2xl">
+      <div className="surface-modal max-h-[90vh] w-full max-w-2xl overflow-y-auto p-6 animate-scale-in custom-scrollbar">
         <div className="mb-5 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 id="task-progress-title" className="flex items-center gap-2 text-2xl font-bold">
-              <TrendingUp className="shrink-0" />
+            <h2 id="task-progress-title" className="flex items-center gap-2 text-lg font-semibold text-heading">
+              <TrendingUp size={18} className="shrink-0 text-muted" />
               <span className="min-w-0 break-words">{task.title}</span>
             </h2>
-            <p className="mt-1 flex items-center gap-1 text-sm text-zinc-400">
-              <FolderKanban size={13} style={{ color: project?.color }} aria-hidden="true" />
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+              <FolderKanban size={12} style={{ color: project?.color }} aria-hidden="true" />
               {project?.name ?? "Misc."}
             </p>
           </div>
-          <button type="button" aria-label="Close" autoFocus onClick={onClose} className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white">
-            <X size={20} />
+          <button type="button" aria-label="Close" autoFocus onClick={onClose} className="icon-btn">
+            <X size={18} />
           </button>
         </div>
 
@@ -99,91 +95,93 @@ export default function TaskProgressDialog({ task, project, sessions, onClose }:
           <Stat label="Sessions" value={String(taskSessions.length)} />
         </dl>
 
-        <h3 className="text-sm font-semibold text-zinc-200">Progress vs time spent</h3>
-        <p className="mb-3 text-xs text-zinc-500">
-          Each point is an estimate you entered after a focus session, placed at the total focus time up to then.
+        <h3 className="text-sm font-semibold text-heading">Progress vs time spent</h3>
+        <p className="mb-3 mt-0.5 text-xs text-subtle">
+          Each point is an estimate entered after a focus session, placed at total focus time up to then.
         </p>
         {hasChart ? (
           <>
-            <div className="h-64" role="img" aria-label={`Progress of ${task.title} against focus time spent: ${points.map((point) => `${point.percent}% at ${formatFocusMinutes(point.minutes)}`).join(", ")}`}>
+            <div className="h-60 sm:h-64" role="img" aria-label={`Progress of ${task.title} against focus time spent: ${points.map((point) => `${point.percent}% at ${formatFocusMinutes(point.minutes)}`).join(", ")}`}>
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={points} margin={{ top: 8, right: 16, bottom: 4, left: -12 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" />
+                <LineChart data={points} margin={{ top: 8, right: 16, bottom: 4, left: -16 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
                   <XAxis
                     type="number"
                     dataKey="minutes"
                     domain={[0, xAxis.ticks.at(-1) ?? 1]}
                     ticks={xAxis.ticks}
                     tickFormatter={xAxis.format}
-                    stroke={AXIS_COLOR}
-                    tick={{ fill: TICK_COLOR, fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: tickColor, fontSize: 11 }}
                   />
                   <YAxis
                     type="number"
                     domain={[0, 100]}
                     ticks={[0, 25, 50, 75, 100]}
                     tickFormatter={(value: number) => `${value}%`}
-                    stroke={AXIS_COLOR}
-                    tick={{ fill: TICK_COLOR, fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: tickColor, fontSize: 11 }}
                   />
                   {estimate && (
                     <ReferenceLine
                       segment={[{ x: 0, y: 0 }, { x: estimate, y: 100 }]}
-                      stroke={AXIS_COLOR}
+                      stroke={axisColor}
                       strokeDasharray="5 5"
                       strokeWidth={1.5}
                     />
                   )}
                   <Tooltip
                     content={<PointTooltip />}
-                    cursor={{ stroke: AXIS_COLOR, strokeDasharray: "3 3" }}
+                    cursor={{ stroke: axisColor, strokeDasharray: "3 3" }}
                   />
                   <Line
                     type="linear"
                     dataKey="percent"
                     name="Progress"
-                    stroke={SERIES_COLOR}
+                    stroke={seriesColor}
                     strokeWidth={2}
-                    dot={{ r: 4, fill: SERIES_COLOR, stroke: "var(--surface)", strokeWidth: 2 }}
-                    activeDot={{ r: 6, fill: SERIES_COLOR, stroke: "var(--surface)", strokeWidth: 2 }}
+                    dot={{ r: 4, fill: seriesColor, stroke: "var(--surface-solid)", strokeWidth: 2 }}
+                    activeDot={{ r: 6, fill: seriesColor, stroke: "var(--surface-solid)", strokeWidth: 2 }}
                     isAnimationActive={false}
                   />
                 </LineChart>
               </ResponsiveContainer>
             </div>
             {estimate && (
-              <p className="mt-2 flex items-center gap-2 text-xs text-zinc-500">
+              <p className="mt-2 flex items-center gap-2 text-xs text-subtle">
                 <svg width="22" height="6" aria-hidden="true">
-                  <line x1="0" y1="3" x2="22" y2="3" stroke={AXIS_COLOR} strokeWidth="1.5" strokeDasharray="5 5" />
+                  <line x1="0" y1="3" x2="22" y2="3" stroke={axisColor} strokeWidth="1.5" strokeDasharray="5 5" />
                 </svg>
                 Planned pace: 100% at the {formatFocusMinutes(estimate)} estimate. Points above it are ahead of plan.
               </p>
             )}
           </>
         ) : (
-          <p className="rounded-xl border border-dashed border-[var(--surface-border)] p-8 text-center text-sm text-zinc-500">
+          <p className="rounded-xl border border-dashed border-[var(--surface-border)] p-8 text-center text-xs text-subtle">
             No progress estimates yet. On the Pomodoro tab, click a session for this task and set how far along it is.
           </p>
         )}
 
         {log.length > 0 && (
-          <section className="mt-6" aria-labelledby="task-progress-log">
-            <h3 id="task-progress-log" className="mb-3 text-sm font-semibold text-zinc-200">Session notes</h3>
+          <section className="mt-6 border-t border-[var(--surface-border)] pt-5" aria-labelledby="task-progress-log">
+            <h3 id="task-progress-log" className="mb-3 text-sm font-semibold text-heading">Session notes</h3>
             <ol className="space-y-2">
               {log.map(({ session, minutesAfter }) => (
-                <li key={session.id} className="rounded-xl border border-[var(--surface-border)] bg-zinc-950/30 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+                <li key={session.id} className="surface-inset p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted tabular-nums">
                     <span>
                       {format(new Date(session.start_time), "MMM d, h:mm a")} · {session.duration} min · {formatFocusMinutes(minutesAfter)} total
                     </span>
                     {session.progress_percent != null && (
-                      <span className="rounded-full bg-[var(--color-primary)]/15 px-2 py-0.5 font-bold text-zinc-100">
+                      <span className="rounded-full bg-[var(--color-primary)]/12 px-2 py-0.5 text-[11px] font-medium text-[var(--color-primary)]">
                         {session.progress_percent}%
                       </span>
                     )}
                   </div>
                   {session.progress_note && (
-                    <p className="mt-2 whitespace-pre-line text-sm text-zinc-300">{session.progress_note}</p>
+                    <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-body">{session.progress_note}</p>
                   )}
                 </li>
               ))}
@@ -197,9 +195,9 @@ export default function TaskProgressDialog({ task, project, sessions, onClose }:
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-[var(--surface-border)] bg-zinc-950/30 p-3">
-      <dt className="text-xs text-zinc-500">{label}</dt>
-      <dd className="mt-1 text-lg font-bold text-white">{value}</dd>
+    <div className="surface-inset p-3">
+      <dt className="text-[11px] font-medium text-subtle">{label}</dt>
+      <dd className="mt-1 text-base font-semibold text-heading tabular-nums">{value}</dd>
     </div>
   )
 }
@@ -214,13 +212,13 @@ function PointTooltip({ active, payload }: PointTooltipProps) {
   if (!point) return null
   const title = point.kind === "start" ? "Start" : point.kind === "completed" ? "Completed" : `${point.percent}% done`
   return (
-    <div className="max-w-xs rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs shadow-xl">
-      <p className="font-bold text-white">{title}</p>
-      <p className="text-zinc-400">
+    <div className="surface-modal max-w-xs rounded-xl px-3 py-2 text-xs">
+      <p className="font-semibold text-heading">{title}</p>
+      <p className="text-muted tabular-nums">
         after {formatFocusMinutes(point.minutes)} of focus
         {point.at ? ` · ${format(new Date(point.at), "MMM d")}` : ""}
       </p>
-      {point.note && <p className="mt-1 line-clamp-3 text-zinc-300">{point.note}</p>}
+      {point.note && <p className="mt-1 line-clamp-3 text-body">{point.note}</p>}
     </div>
   )
 }

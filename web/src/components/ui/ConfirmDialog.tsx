@@ -88,36 +88,36 @@ export default function ConfirmDialog({
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm animate-fade-in">
       <div
         ref={containerRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         aria-describedby="confirm-dialog-description"
-        className="w-full max-w-md rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] p-6 shadow-2xl"
+        className="surface-modal w-full max-w-md p-6 animate-scale-in"
       >
-        <div className="flex items-start gap-4">
-          <div className="shrink-0 rounded-xl bg-red-500/10 p-3 text-red-400">
-            <AlertTriangle size={22} />
+        <div className="flex items-start gap-3.5">
+          <div className="shrink-0 rounded-xl border border-rose-500/25 bg-rose-500/10 p-2.5 text-rose-600 dark:text-rose-400">
+            <AlertTriangle size={18} />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 id="confirm-dialog-title" className="text-lg font-bold text-white">
+            <h2 id="confirm-dialog-title" className="text-base font-semibold text-heading">
               {title}
             </h2>
-            <div id="confirm-dialog-description" className="mt-2 text-sm text-zinc-400">
+            <div id="confirm-dialog-description" className="mt-1.5 text-xs leading-relaxed text-muted">
               {description}
             </div>
           </div>
         </div>
 
-        <div className="mt-6 flex justify-end gap-3">
+        <div className="mt-6 flex justify-end gap-2.5">
           <button
             ref={cancelRef}
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="rounded-lg px-4 py-2 font-semibold text-zinc-300 hover:bg-[var(--surface-border)] hover:text-white disabled:opacity-60"
+            className="btn-ghost"
           >
             {cancelLabel}
           </button>
@@ -125,7 +125,7 @@ export default function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={busy}
-            className="rounded-lg bg-red-600 px-5 py-2 font-bold text-white hover:bg-red-500 disabled:opacity-60"
+            className="inline-flex items-center justify-center rounded-xl bg-rose-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 disabled:opacity-60"
           >
             {busy ? "Deleting…" : confirmLabel}
           </button>

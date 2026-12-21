@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import AuthProvider from "@/components/providers/AuthProvider";
+import ThemeProvider from "@/components/providers/ThemeProvider";
+import DynamicBackground from "@/components/layout/DynamicBackground";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -18,6 +20,20 @@ export const metadata: Metadata = {
   description: "Boost your productivity with gamified tasks, habits, and pomodoro sessions.",
 };
 
+const themeInitScript = `
+(function() {
+  try {
+    var stored = localStorage.getItem('onestep-theme');
+    var theme = (stored === 'light' || stored === 'dark') ? stored : 'dark';
+    document.documentElement.classList.remove('light', 'dark');
+    document.documentElement.classList.add(theme);
+    document.documentElement.dataset.theme = theme;
+  } catch (e) {
+    document.documentElement.classList.add('dark');
+  }
+})();
+`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -26,12 +42,19 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
+      className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className="min-h-screen bg-[var(--background)] font-sans text-[var(--foreground)]">
-        <AuthProvider>
-          {children}
-        </AuthProvider>
+        <ThemeProvider>
+          <DynamicBackground />
+          <div className="relative z-10 min-h-screen">
+            <AuthProvider>{children}</AuthProvider>
+          </div>
+        </ThemeProvider>
       </body>
     </html>
   );

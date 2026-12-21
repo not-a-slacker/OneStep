@@ -49,8 +49,11 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
 
   if (!authReady) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--background)]">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-[var(--surface-border)] border-t-[var(--color-primary)]" aria-label="Loading session" />
+      <div className="flex min-h-screen items-center justify-center bg-transparent">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-[var(--surface-border-strong)] border-t-[var(--color-primary)]" aria-label="Loading session" />
+          <span className="text-xs font-medium tracking-wide text-subtle">Loading workspace</span>
+        </div>
       </div>
     )
   }
