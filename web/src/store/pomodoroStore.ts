@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { supabase } from '@/lib/supabase'
 import { notifyPeriodComplete, playAlarm, stopAlarm } from '@/lib/alarm'
+import { isSameLocalDay, splitIntervalByLocalDay } from '@/lib/sessionSplit'
 import { startTicker } from '@/lib/ticker'
 import { useProjectStore } from '@/store/projectStore'
 import { useTaskStore } from '@/store/taskStore'
@@ -58,6 +59,11 @@ interface TimerSnapshot {
   currentProjectId: string | null
   currentSessionDbId: string | null
   targetEndTime: number | null
+  // Per-day segment tracking (optional for compatibility with older snapshots).
+  segmentStartTime?: string | null
+  segmentStartRemaining?: number | null
+  activeRunStartedAt?: string | null
+  activeRunStartRemaining?: number | null
 }
 
 interface PomodoroState {
@@ -77,6 +83,10 @@ interface PomodoroState {
   currentProjectId: string | null
   currentSessionDbId: string | null
   targetEndTime: number | null
+  segmentStartTime: Date | null
+  segmentStartRemaining: number | null
+  activeRunStartedAt: Date | null
+  activeRunStartRemaining: number | null
   periodMessage: string | null
   alarmRinging: boolean
   fetchSessions: () => Promise<void>
@@ -113,6 +123,9 @@ const TIMER_STORAGE_KEY = 'onestep-pomodoro-timer-v2'
  */
 let stopTicker: (() => void) | null = null
 let completionInProgress = false
+let rolloverPromise: Promise<void> | null = null
+let lastRolloverAttemptAt = 0
+const ROLLOVER_RETRY_COOLDOWN_MS = 15_000
 
 /** Timer sessions run to their planned length; drives the long-break cadence. */
 function countCompletedSessions(sessions: PomodoroSession[]): number {
@@ -149,6 +162,10 @@ function persistTimer(state: PomodoroState) {
     currentProjectId: state.currentProjectId,
     currentSessionDbId: state.currentSessionDbId,
     targetEndTime: state.targetEndTime,
+    segmentStartTime: state.segmentStartTime?.toISOString() ?? null,
+    segmentStartRemaining: state.segmentStartRemaining,
+    activeRunStartedAt: state.activeRunStartedAt?.toISOString() ?? null,
+    activeRunStartRemaining: state.activeRunStartRemaining,
   }
   window.localStorage.setItem(TIMER_STORAGE_KEY, JSON.stringify(snapshot))
 }
@@ -185,6 +202,200 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
     set({ periodMessage: null, alarmRinging: false })
   }
 
+  /**
+   * Flushes elapsed focus time for the active DB segment and splits across
+   * local midnight boundaries whenever an uninterrupted run spans days.
+   */
+  const flushFocusProgress = async ({
+    endTime,
+    finalRemaining,
+    isCompletion,
+    keepAlive,
+  }: {
+    endTime: Date
+    finalRemaining: number
+    isCompletion: boolean
+    keepAlive: boolean
+  }) => {
+    const state = get()
+    if (state.mode !== 'focus' || !state.currentSessionDbId) return
+
+    const segmentId = state.currentSessionDbId
+    const segStart = state.segmentStartTime ?? state.startTime ?? endTime
+    const segStartRem = state.segmentStartRemaining ?? state.focusDuration
+    const runStart = state.activeRunStartedAt ?? segStart
+    const runStartRem = state.activeRunStartRemaining ?? segStartRem
+
+    const priorSegmentSeconds = Math.max(0, segStartRem - runStartRem)
+    const activeRunSeconds = Math.max(0, runStartRem - finalRemaining)
+    const totalSegmentMinutes = isCompletion
+      ? Math.max(1, Math.ceil((priorSegmentSeconds + activeRunSeconds) / 60))
+      : Math.floor((priorSegmentSeconds + activeRunSeconds) / 60)
+
+    // Fast path: everything occurred on the same local calendar day.
+    if (isSameLocalDay(segStart, endTime)) {
+      const { data, error } = await supabase
+        .from('pomodoro_sessions')
+        .update({ duration: totalSegmentMinutes, end_time: endTime.toISOString() })
+        .eq('id', segmentId)
+        .select()
+        .single()
+
+      if (error) {
+        set({ error: error.message })
+      } else if (data) {
+        const updated = data as PomodoroSession
+        const sessions = sortByStartDesc(
+          get().sessions.map((session) => (session.id === segmentId ? updated : session)),
+        )
+        set({
+          sessions,
+          sessionsCompleted: countCompletedSessions(sessions),
+          activeRunStartedAt: keepAlive ? state.activeRunStartedAt : null,
+          activeRunStartRemaining: keepAlive ? state.activeRunStartRemaining : null,
+        })
+        await useAuthStore.getState().refreshProfile()
+      }
+      return
+    }
+
+    // Cross-midnight path: split the active run across local calendar days.
+    const priorMinutes = Math.floor(priorSegmentSeconds / 60)
+    const activeRunMinutes = Math.max(0, totalSegmentMinutes - priorMinutes)
+    const slices = splitIntervalByLocalDay(runStart, endTime, activeRunMinutes)
+    const firstSlice = slices[0]
+    const firstDayMinutes = priorMinutes + firstSlice.durationMinutes
+
+    let nextSessions = [...get().sessions]
+
+    if (firstDayMinutes > 0) {
+      const { data, error } = await supabase
+        .from('pomodoro_sessions')
+        .update({ duration: firstDayMinutes, end_time: firstSlice.end.toISOString() })
+        .eq('id', segmentId)
+        .select()
+        .single()
+
+      if (error) {
+        set({ error: error.message })
+        return
+      }
+      if (data) {
+        const updated = data as PomodoroSession
+        nextSessions = nextSessions.map((session) => (session.id === segmentId ? updated : session))
+      }
+    } else {
+      // No whole minute fell on the starting day (e.g., started at 23:59:55).
+      // Remove the empty stub row so history only shows days with focus time.
+      const { error } = await supabase
+        .from('pomodoro_sessions')
+        .delete()
+        .eq('id', segmentId)
+      if (!error) {
+        nextSessions = nextSessions.filter((session) => session.id !== segmentId)
+      }
+    }
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+
+    let projectId = state.currentProjectId
+    let taskId = state.currentTaskId
+    if (taskId) {
+      const task = useTaskStore.getState().tasks.find((item) => item.id === taskId)
+      if (task) projectId = task.project_id
+      else taskId = null
+    }
+    if (!projectId) {
+      projectId = (await useProjectStore.getState().ensureMiscProject())?.id ?? null
+    }
+    if (!projectId) return
+
+    let remainingCursor = Math.max(0, runStartRem - Math.round(firstSlice.spanMs / 1000))
+    let nextDbId: string | null = null
+    let nextSegStart: Date | null = null
+    let nextSegStartRem: number | null = null
+
+    for (let i = 1; i < slices.length; i += 1) {
+      const slice = slices[i]
+      const isLastSlice = i === slices.length - 1
+      const sliceStartRemaining = remainingCursor
+      remainingCursor = Math.max(0, remainingCursor - Math.round(slice.spanMs / 1000))
+
+      // Skip zero-minute trailing slices unless the timer is still running on this day.
+      if (slice.durationMinutes === 0 && !(isLastSlice && keepAlive)) {
+        continue
+      }
+
+      // On completion, the final day's planned_duration matches its allocated
+      // minutes so completing a cross-day Pomodoro awards the +10 session bonus
+      // exactly once (and never twice). Mid-session, planned_duration reflects
+      // the remaining countdown at the start of that day.
+      const plannedDuration = isLastSlice && isCompletion
+        ? Math.max(1, slice.durationMinutes)
+        : Math.max(1, Math.ceil(sliceStartRemaining / 60))
+
+      const { data, error } = await supabase
+        .from('pomodoro_sessions')
+        .insert([{
+          user_id: user.id,
+          task_id: taskId,
+          project_id: projectId,
+          duration: slice.durationMinutes,
+          planned_duration: plannedDuration,
+          start_time: slice.start.toISOString(),
+          end_time: slice.end.toISOString(),
+          is_manual: false,
+        }])
+        .select()
+        .single()
+
+      if (error) {
+        set({ error: error.message })
+        continue
+      }
+
+      if (data) {
+        const inserted = data as PomodoroSession
+        nextSessions = [inserted, ...nextSessions]
+        if (isLastSlice) {
+          nextDbId = inserted.id
+          nextSegStart = slice.start
+          nextSegStartRem = sliceStartRemaining
+        }
+      }
+    }
+
+    const sorted = sortByStartDesc(nextSessions)
+    set({
+      sessions: sorted,
+      sessionsCompleted: countCompletedSessions(sorted),
+      currentSessionDbId: isCompletion ? null : nextDbId,
+      segmentStartTime: isCompletion ? null : nextSegStart,
+      segmentStartRemaining: isCompletion ? null : nextSegStartRem,
+      activeRunStartedAt: keepAlive ? nextSegStart : null,
+      activeRunStartRemaining: keepAlive ? nextSegStartRem : null,
+      error: null,
+    })
+    persistTimer(get())
+    await useAuthStore.getState().refreshProfile()
+  }
+
+  const triggerMidnightRollover = () => {
+    if (rolloverPromise || completionInProgress) return
+    const nowMs = Date.now()
+    if (nowMs - lastRolloverAttemptAt < ROLLOVER_RETRY_COOLDOWN_MS) return
+    lastRolloverAttemptAt = nowMs
+    rolloverPromise = flushFocusProgress({
+      endTime: new Date(),
+      finalRemaining: get().timeRemaining,
+      isCompletion: false,
+      keepAlive: true,
+    }).finally(() => {
+      rolloverPromise = null
+    })
+  }
+
   return {
     sessions: [],
     loading: false,
@@ -202,6 +413,10 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
     currentProjectId: null,
     currentSessionDbId: null,
     targetEndTime: null,
+    segmentStartTime: null,
+    segmentStartRemaining: null,
+    activeRunStartedAt: null,
+    activeRunStartRemaining: null,
     periodMessage: null,
     alarmRinging: false,
 
@@ -266,31 +481,34 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
       }
 
       const end = new Date(start.getTime() + duration * 60 * 1000)
+      const slices = splitIntervalByLocalDay(start, end, duration)
+        .filter((slice) => slice.durationMinutes > 0)
+
+      const rows = slices.map((slice) => ({
+        user_id: user.id,
+        task_id: task?.id ?? null,
+        project_id: project.id,
+        duration: slice.durationMinutes,
+        planned_duration: slice.durationMinutes,
+        start_time: slice.start.toISOString(),
+        end_time: slice.end.toISOString(),
+        // Requires supabase/milestone_2_xp_fixes.sql.
+        is_manual: true,
+      }))
+
       const { data, error } = await supabase
         .from('pomodoro_sessions')
-        .insert([{
-          user_id: user.id,
-          task_id: task?.id ?? null,
-          project_id: project.id,
-          duration,
-          planned_duration: duration,
-          start_time: start.toISOString(),
-          end_time: end.toISOString(),
-          // Requires supabase/milestone_2_xp_fixes.sql.
-          is_manual: true,
-        }])
+        .insert(rows)
         .select()
-        .single()
 
-      if (error || !data) {
+      if (error || !data?.length) {
         set({ error: error?.message ?? 'Unable to add manual focus time.' })
         return false
       }
 
-      const session = data as PomodoroSession
+      const inserted = data as PomodoroSession[]
       set((state) => ({
-        sessions: [session, ...state.sessions]
-          .sort((a, b) => new Date(b.start_time).getTime() - new Date(a.start_time).getTime()),
+        sessions: sortByStartDesc([...inserted, ...state.sessions]),
         // sessionsCompleted is deliberately left alone: it drives the "long
         // break after every fourth session" cadence, and logging past focus
         // time should not shift it (B-2).
@@ -426,15 +644,36 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
         const remaining = snapshot.isActive && snapshot.targetEndTime
           ? Math.max(0, Math.ceil((snapshot.targetEndTime - Date.now()) / 1000))
           : snapshot.timeRemaining
+        const restoredStart = snapshot.startTime ? new Date(snapshot.startTime) : null
+        const restoredSegmentStart = snapshot.segmentStartTime
+          ? new Date(snapshot.segmentStartTime)
+          : restoredStart
+        const restoredSegmentRemaining = snapshot.segmentStartRemaining ?? (
+          snapshot.currentSessionDbId ? snapshot.focusDuration : null
+        )
+        const restoredRunStart = snapshot.activeRunStartedAt
+          ? new Date(snapshot.activeRunStartedAt)
+          : snapshot.isActive
+            ? restoredSegmentStart
+            : null
+        const restoredRunRemaining = snapshot.activeRunStartRemaining ?? (
+          snapshot.isActive ? restoredSegmentRemaining : null
+        )
+
         set({
           ...snapshot,
           timeRemaining: remaining,
-          startTime: snapshot.startTime ? new Date(snapshot.startTime) : null,
+          startTime: restoredStart,
+          segmentStartTime: restoredSegmentStart,
+          segmentStartRemaining: restoredSegmentRemaining,
+          activeRunStartedAt: restoredRunStart,
+          activeRunStartRemaining: restoredRunRemaining,
           hydrated: true,
         })
 
         // Resume the countdown for a session that was running when the tab was
-        // closed. tick() finishes it immediately if its target time has passed.
+        // closed. tick() finishes it immediately if its target time has passed,
+        // or rolls over to today if it crossed midnight while the tab was shut.
         if (snapshot.isActive) {
           startTicking()
           get().tick()
@@ -468,6 +707,10 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
         startTime: null,
         currentSessionDbId: null,
         targetEndTime: null,
+        segmentStartTime: null,
+        segmentStartRemaining: null,
+        activeRunStartedAt: null,
+        activeRunStartRemaining: null,
         timeRemaining: mode === 'focus'
           ? state.focusDuration
           : mode === 'shortBreak'
@@ -489,6 +732,7 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
     },
 
     startTimer: async () => {
+      if (rolloverPromise) await rolloverPromise
       silence()
       const state = get()
       let projectId = state.currentProjectId
@@ -507,12 +751,40 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
         return false
       }
 
-      if (state.mode === 'focus' && !state.currentSessionDbId) {
+      const now = new Date()
+      const nowIso = now.toISOString()
+
+      // If resuming a paused focus session on a new local calendar day, leave
+      // the previous day's row finalized and open a fresh row for today so
+      // focus minutes are attributed to the day they actually occurred on.
+      const existingSegStart = state.segmentStartTime ?? state.startTime
+      const resumingOnNewDay = Boolean(
+        state.mode === 'focus'
+        && state.currentSessionDbId
+        && existingSegStart
+        && !isSameLocalDay(existingSegStart, now),
+      )
+
+      if (resumingOnNewDay && state.currentSessionDbId) {
+        const prevRow = state.sessions.find((session) => session.id === state.currentSessionDbId)
+        if (prevRow && prevRow.duration === 0) {
+          const { error } = await supabase
+            .from('pomodoro_sessions')
+            .delete()
+            .eq('id', state.currentSessionDbId)
+          if (!error) {
+            set((current) => ({
+              sessions: current.sessions.filter((session) => session.id !== state.currentSessionDbId),
+            }))
+          }
+        }
+      }
+
+      if (state.mode === 'focus' && (!state.currentSessionDbId || resumingOnNewDay)) {
         const { data: { user } } = await supabase.auth.getUser()
         if (!user) return false
 
-        const now = new Date().toISOString()
-        const plannedDuration = Math.max(1, Math.ceil(state.focusDuration / 60))
+        const plannedDuration = Math.max(1, Math.ceil(state.timeRemaining / 60))
         const { data, error } = await supabase
           .from('pomodoro_sessions')
           .insert([{
@@ -521,8 +793,8 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
             project_id: projectId,
             duration: 0,
             planned_duration: plannedDuration,
-            start_time: now,
-            end_time: now,
+            start_time: nowIso,
+            end_time: nowIso,
           }])
           .select()
           .single()
@@ -533,8 +805,10 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
         }
 
         set((current) => ({
-          sessions: [data as PomodoroSession, ...current.sessions],
+          sessions: sortByStartDesc([data as PomodoroSession, ...current.sessions]),
           currentSessionDbId: data.id,
+          segmentStartTime: now,
+          segmentStartRemaining: current.timeRemaining,
         }))
       }
 
@@ -544,7 +818,9 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
         periodMessage: null,
         currentTaskId: taskId,
         currentProjectId: projectId,
-        startTime: current.startTime ?? new Date(),
+        startTime: current.startTime ?? now,
+        activeRunStartedAt: now,
+        activeRunStartRemaining: current.timeRemaining,
         targetEndTime: Date.now() + current.timeRemaining * 1000,
       }))
       startTicking()
@@ -553,48 +829,37 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
     },
 
     pauseTimer: async () => {
+      if (rolloverPromise) await rolloverPromise
       const state = get()
       stopTicking()
       set({ isActive: false, targetEndTime: null })
 
-      if (state.mode === 'focus' && state.currentSessionDbId) {
-        const spentSeconds = Math.max(0, state.focusDuration - state.timeRemaining)
-        const durationMinutes = Math.floor(spentSeconds / 60)
-        const { data, error } = await supabase
-          .from('pomodoro_sessions')
-          .update({ duration: durationMinutes, end_time: new Date().toISOString() })
-          .eq('id', state.currentSessionDbId)
-          .select()
-          .single()
-
-        if (error) {
-          set({ error: error.message })
-        } else if (data) {
-          set((current) => ({
-            sessions: current.sessions.map((session) => (
-              session.id === state.currentSessionDbId ? data as PomodoroSession : session
-            )),
-          }))
-          await useAuthStore.getState().refreshProfile()
-        }
+      if (state.mode === 'focus' && state.currentSessionDbId && state.isActive) {
+        await flushFocusProgress({
+          endTime: new Date(),
+          finalRemaining: state.timeRemaining,
+          isCompletion: false,
+          keepAlive: false,
+        })
       }
       persistTimer(get())
     },
 
     resetTimer: async () => {
+      if (rolloverPromise) await rolloverPromise
       const state = get()
       stopTicking()
       silence()
-      if (state.mode === 'focus' && state.currentSessionDbId) {
-        const spentSeconds = Math.max(0, state.focusDuration - state.timeRemaining)
-        await supabase
-          .from('pomodoro_sessions')
-          .update({
-            duration: Math.floor(spentSeconds / 60),
-            end_time: new Date().toISOString(),
-          })
-          .eq('id', state.currentSessionDbId)
-        await useAuthStore.getState().refreshProfile()
+
+      // Only flush if the timer was actively running; a paused session's
+      // duration and end_time were already recorded when it was paused.
+      if (state.mode === 'focus' && state.currentSessionDbId && state.isActive) {
+        await flushFocusProgress({
+          endTime: new Date(),
+          finalRemaining: state.timeRemaining,
+          isCompletion: false,
+          keepAlive: false,
+        })
       }
 
       set((current) => ({
@@ -607,6 +872,10 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
         startTime: null,
         currentSessionDbId: null,
         targetEndTime: null,
+        segmentStartTime: null,
+        segmentStartRemaining: null,
+        activeRunStartedAt: null,
+        activeRunStartRemaining: null,
       }))
       persistTimer(get())
     },
@@ -623,10 +892,17 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
 
       if (remaining === 0) {
         void get().completeSession()
+        return
+      }
+
+      const segStart = state.segmentStartTime ?? state.startTime
+      if (state.mode === 'focus' && state.currentSessionDbId && segStart && !isSameLocalDay(segStart, new Date())) {
+        triggerMidnightRollover()
       }
     },
 
     completeSession: async () => {
+      if (rolloverPromise) await rolloverPromise
       const state = get()
       const completedMode = state.mode
 
@@ -643,28 +919,23 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
 
       try {
         if (completedMode === 'focus' && state.currentSessionDbId) {
-          const durationMinutes = Math.max(1, Math.ceil(state.focusDuration / 60))
-          const { data, error } = await supabase
-            .from('pomodoro_sessions')
-            .update({ duration: durationMinutes, end_time: new Date().toISOString() })
-            .eq('id', state.currentSessionDbId)
-            .select()
-            .single()
+          // Use the scheduled end time (clamped to now) so a session that
+          // finished while the tab was closed is attributed to when it ended,
+          // not when the tab was reopened hours or days later.
+          const completionTime = state.targetEndTime
+            ? new Date(Math.min(Date.now(), state.targetEndTime))
+            : new Date()
 
-          if (error) {
-            set({ error: error.message })
-          } else if (data) {
-            set((current) => ({
-              sessions: current.sessions.map((session) => (
-                session.id === state.currentSessionDbId ? data as PomodoroSession : session
-              )),
-            }))
-            await useAuthStore.getState().refreshProfile()
-          }
+          await flushFocusProgress({
+            endTime: completionTime,
+            finalRemaining: 0,
+            isCompletion: true,
+            keepAlive: false,
+          })
         }
 
         if (completedMode === 'focus') {
-          const completedCount = state.sessionsCompleted + 1
+          const completedCount = Math.max(get().sessionsCompleted, state.sessionsCompleted + 1)
           set({
             sessionsCompleted: completedCount,
             mode: completedCount % 4 === 0 ? 'longBreak' : 'shortBreak',
@@ -673,6 +944,10 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
               : state.shortBreakDuration,
             currentSessionDbId: null,
             startTime: null,
+            segmentStartTime: null,
+            segmentStartRemaining: null,
+            activeRunStartedAt: null,
+            activeRunStartRemaining: null,
           })
         } else {
           set({
@@ -680,6 +955,10 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => {
             timeRemaining: state.focusDuration,
             currentSessionDbId: null,
             startTime: null,
+            segmentStartTime: null,
+            segmentStartRemaining: null,
+            activeRunStartedAt: null,
+            activeRunStartRemaining: null,
           })
         }
 
