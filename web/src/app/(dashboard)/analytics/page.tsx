@@ -24,6 +24,7 @@ import {
   Legend,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Text,
   Tooltip,
@@ -89,6 +90,7 @@ export default function AnalyticsPage() {
   const cursorFill = isLight ? "rgba(168, 85, 247, 0.06)" : "rgba(255, 255, 255, 0.03)"
   const primarySeries = isLight ? "#9333ea" : "#3b82f6"
   const secondarySeries = isLight ? "#ec4899" : "#8b5cf6"
+  const meanLineColor = isLight ? "#d97706" : "#f59e0b"
 
   const [activeTab, setActiveTab] = useState<Tab>("Overview")
   const [rangePreset, setRangePreset] = useState<RangePreset>("weekly")
@@ -291,6 +293,11 @@ export default function AnalyticsPage() {
     return values
   }, [completedTasks])
 
+  const taskWeekdayMean = useMemo(() => {
+    const total = taskDayOfWeek.reduce((sum, item) => sum + item.completed, 0)
+    return taskDayOfWeek.length ? total / taskDayOfWeek.length : 0
+  }, [taskDayOfWeek])
+
   const habitDaily = useMemo(() => days.map((day) => {
     const key = format(day, "yyyy-MM-dd")
     return {
@@ -395,7 +402,12 @@ export default function AnalyticsPage() {
             <StatCard label="Lowest day" value={`${focusStats.least.date} · ${focusStats.least.focusMinutes}m`} icon={Gauge} />
           </section>
           <ChartGrid>
-            <ChartCard title="Focus time over time" description="Daily focused minutes in the selected period.">
+            <ChartCard
+              title="Focus time over time"
+              description="Daily focused minutes in the selected period."
+              meanLabel={focusStats.average > 0 ? `Mean ${focusStats.average.toFixed(1)}m/day` : undefined}
+              meanColor={meanLineColor}
+            >
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={focusDaily} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                   <defs>
@@ -408,6 +420,15 @@ export default function AnalyticsPage() {
                   <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
                   <YAxis axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
                   <Tooltip contentStyle={tooltipStyle} />
+                  {focusStats.average > 0 && (
+                    <ReferenceLine
+                      y={focusStats.average}
+                      stroke={meanLineColor}
+                      strokeDasharray="4 4"
+                      strokeWidth={1.5}
+                      ifOverflow="extendDomain"
+                    />
+                  )}
                   <Area type="monotone" dataKey="focusMinutes" name="Focus minutes" stroke={primarySeries} strokeWidth={2.5} fill="url(#focusGradient)" />
                 </AreaChart>
               </ResponsiveContainer>
@@ -529,7 +550,12 @@ export default function AnalyticsPage() {
                 </ResponsiveContainer>
               ) : <EmptyChart message="Task estimates and task-linked Pomodoros will appear here." />}
             </ChartCard>
-            <ChartCard title="Task volume vs focus time" description="Created and completed tasks compared with daily focus.">
+            <ChartCard
+              title="Task volume vs focus time"
+              description="Created and completed tasks compared with daily focus."
+              meanLabel={focusStats.average > 0 ? `Mean focus ${focusStats.average.toFixed(1)}m/day` : undefined}
+              meanColor={meanLineColor}
+            >
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={taskTimeline} margin={{ top: 8, right: 0, left: -16, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
@@ -538,19 +564,43 @@ export default function AnalyticsPage() {
                   <YAxis yAxisId="time" orientation="right" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
                   <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
                   <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+                  {focusStats.average > 0 && (
+                    <ReferenceLine
+                      yAxisId="time"
+                      y={focusStats.average}
+                      stroke={meanLineColor}
+                      strokeDasharray="4 4"
+                      strokeWidth={1.5}
+                      ifOverflow="extendDomain"
+                    />
+                  )}
                   <Bar yAxisId="tasks" dataKey="created" name="Created" fill={secondarySeries} radius={[4, 4, 0, 0]} />
                   <Bar yAxisId="tasks" dataKey="completed" name="Completed" fill="#10b981" radius={[4, 4, 0, 0]} />
                   <Line yAxisId="time" type="monotone" dataKey="focusMinutes" name="Focus min" stroke={primarySeries} strokeWidth={2.5} dot={false} />
                 </ComposedChart>
               </ResponsiveContainer>
             </ChartCard>
-            <ChartCard title="Completion by weekday" description="Based on actual completion timestamps.">
+            <ChartCard
+              title="Completion by weekday"
+              description="Based on actual completion timestamps."
+              meanLabel={taskWeekdayMean > 0 ? `Mean ${taskWeekdayMean.toFixed(1)}/day` : undefined}
+              meanColor={meanLineColor}
+            >
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={taskDayOfWeek} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
                   <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
                   <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
                   <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
+                  {taskWeekdayMean > 0 && (
+                    <ReferenceLine
+                      y={taskWeekdayMean}
+                      stroke={meanLineColor}
+                      strokeDasharray="4 4"
+                      strokeWidth={1.5}
+                      ifOverflow="extendDomain"
+                    />
+                  )}
                   <Bar dataKey="completed" name="Completed tasks" fill={primarySeries} radius={[5, 5, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
@@ -608,7 +658,12 @@ export default function AnalyticsPage() {
                 </div>
               ) : <EmptyChart message="Create and check in a habit to populate this chart." />}
             </ChartCard>
-            <ChartCard title="Habit check-ins over time" description="Daily check-in volume across all active habits.">
+            <ChartCard
+              title="Habit check-ins over time"
+              description="Daily check-in volume across all active habits."
+              meanLabel={habitStats.mean > 0 ? `Mean ${habitStats.mean.toFixed(2)}/day` : undefined}
+              meanColor={meanLineColor}
+            >
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={habitDaily} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                   <defs>
@@ -621,6 +676,15 @@ export default function AnalyticsPage() {
                   <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 10 }} />
                   <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
                   <Tooltip contentStyle={tooltipStyle} />
+                  {habitStats.mean > 0 && (
+                    <ReferenceLine
+                      y={habitStats.mean}
+                      stroke={meanLineColor}
+                      strokeDasharray="4 4"
+                      strokeWidth={1.5}
+                      ifOverflow="extendDomain"
+                    />
+                  )}
                   <Area type="monotone" dataKey="checkIns" name="Check-ins" stroke={secondarySeries} strokeWidth={2.5} fill="url(#habitGradient)" />
                 </AreaChart>
               </ResponsiveContainer>
@@ -648,11 +712,35 @@ function ChartGrid({ children }: { children: React.ReactNode }) {
   return <section className="grid gap-5 xl:grid-cols-2">{children}</section>
 }
 
-function ChartCard({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+function ChartCard({
+  title,
+  description,
+  meanLabel,
+  meanColor,
+  children,
+}: {
+  title: string
+  description: string
+  meanLabel?: string
+  meanColor?: string
+  children: React.ReactNode
+}) {
   return (
     <div className="surface-card p-5">
-      <h2 className="text-base font-semibold text-heading">{title}</h2>
-      <p className="mb-4 mt-0.5 text-xs text-subtle">{description}</p>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-heading">{title}</h2>
+          <p className="mt-0.5 text-xs text-subtle">{description}</p>
+        </div>
+        {meanLabel && (
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--surface-border)] bg-[var(--surface-inset)] px-2.5 py-1 text-[11px] font-medium text-muted tabular-nums">
+            <svg width="14" height="4" aria-hidden="true">
+              <line x1="0" y1="2" x2="14" y2="2" stroke={meanColor ?? "#f59e0b"} strokeWidth="1.75" strokeDasharray="3 2.5" />
+            </svg>
+            <span>{meanLabel}</span>
+          </span>
+        )}
+      </div>
       <div className="h-64 sm:h-72">{children}</div>
     </div>
   )

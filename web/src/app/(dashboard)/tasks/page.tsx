@@ -23,6 +23,7 @@ import {
   ComposedChart,
   Legend,
   Line,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -71,6 +72,7 @@ export default function TasksPage() {
   const cursorFill = isLight ? "rgba(168, 85, 247, 0.06)" : "rgba(255, 255, 255, 0.03)"
   const primaryBarColor = isLight ? "#9333ea" : "#3b82f6"
   const secondaryBarColor = isLight ? "#ec4899" : "#8b5cf6"
+  const meanLineColor = isLight ? "#d97706" : "#f59e0b"
 
   const {
     tasks,
@@ -179,6 +181,11 @@ export default function TasksPage() {
       }
     })
   }, [sessions, tasks])
+
+  const tasksVsTimeMeanFocus = useMemo(() => {
+    const total = tasksVsTime.reduce((sum, day) => sum + day.focusMinutes, 0)
+    return tasksVsTime.length ? total / tasksVsTime.length : 0
+  }, [tasksVsTime])
 
   const totalActualMinutes = [...actualMinutesByTask.values()].reduce((sum, value) => sum + value, 0)
   const focusedTaskCount = [...actualMinutesByTask.values()].filter((value) => value > 0).length
@@ -370,7 +377,12 @@ export default function TasksPage() {
           ) : <EmptyChart message="Assign estimated time or complete a task Pomodoro to populate this chart." />}
         </ChartCard>
 
-        <ChartCard title="Tasks created vs focus time" description="Last 14 days of planning volume alongside focused execution.">
+        <ChartCard
+          title="Tasks created vs focus time"
+          description="Last 14 days of planning volume alongside focused execution."
+          meanLabel={tasksVsTimeMeanFocus > 0 ? `Mean focus ${tasksVsTimeMeanFocus.toFixed(1)}m/day` : undefined}
+          meanColor={meanLineColor}
+        >
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={tasksVsTime} margin={{ top: 8, right: 0, left: -16, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
@@ -379,6 +391,16 @@ export default function TasksPage() {
               <YAxis yAxisId="right" orientation="right" axisLine={false} tickLine={false} tick={{ fill: tickFill, fontSize: 11 }} />
               <Tooltip contentStyle={tooltipStyle} cursor={{ fill: cursorFill }} />
               <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+              {tasksVsTimeMeanFocus > 0 && (
+                <ReferenceLine
+                  yAxisId="right"
+                  y={tasksVsTimeMeanFocus}
+                  stroke={meanLineColor}
+                  strokeDasharray="4 4"
+                  strokeWidth={1.5}
+                  ifOverflow="extendDomain"
+                />
+              )}
               <Bar yAxisId="left" dataKey="tasks" name="Tasks created" fill={secondaryBarColor} radius={[4, 4, 0, 0]} />
               <Line yAxisId="right" type="monotone" dataKey="focusMinutes" name="Focus min" stroke="#10b981" strokeWidth={2.5} dot={false} />
             </ComposedChart>
@@ -500,11 +522,35 @@ function StatCard({ label, value, icon: Icon, accent }: { label: string; value: 
   )
 }
 
-function ChartCard({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+function ChartCard({
+  title,
+  description,
+  meanLabel,
+  meanColor,
+  children,
+}: {
+  title: string
+  description: string
+  meanLabel?: string
+  meanColor?: string
+  children: React.ReactNode
+}) {
   return (
     <div className="surface-card p-5">
-      <h2 className="text-base font-semibold text-heading">{title}</h2>
-      <p className="mb-4 mt-0.5 text-xs text-subtle">{description}</p>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-heading">{title}</h2>
+          <p className="mt-0.5 text-xs text-subtle">{description}</p>
+        </div>
+        {meanLabel && (
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--surface-border)] bg-[var(--surface-inset)] px-2.5 py-1 text-[11px] font-medium text-muted tabular-nums">
+            <svg width="14" height="4" aria-hidden="true">
+              <line x1="0" y1="2" x2="14" y2="2" stroke={meanColor ?? "#f59e0b"} strokeWidth="1.75" strokeDasharray="3 2.5" />
+            </svg>
+            <span>{meanLabel}</span>
+          </span>
+        )}
+      </div>
       <div className="h-64 sm:h-72">{children}</div>
     </div>
   )
